@@ -16,7 +16,7 @@ val keystoreFile = rootProject.file("smoothplayer.keystore")
 if (!keystoreFile.exists()) {
     val b64 = rootProject.file("keystore.b64")
     if (b64.exists()) {
-        keystoreFile.writeBytes(Base64.getDecoder().decode(b64.readText().trim()))
+        keystoreFile.writeBytes(Base64.getMimeDecoder().decode(b64.readText().trim()))
     }
 }
 
