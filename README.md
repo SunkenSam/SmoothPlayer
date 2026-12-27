@@ -67,6 +67,14 @@ passthrough) — same as VLC on Android.
 2. Open it on your Android phone (allow "install unknown apps" for your browser/file manager if asked).
 3. Requires **Android 8.0+ (API 26)**, arm64-v8a or armeabi-v7a.
 
+> **Updating from v1.3.0 or earlier:** uninstall the old app once, then install
+> v1.3.1. Earlier builds were signed with a per-build CI debug key, so Android
+> blocks installing over them ("App not installed"). From v1.3.1 onward every
+> build uses the same dedicated signing key (`keystore.b64` in the repo root,
+> decoded by Gradle; password `smoothplayer`, intentionally public for this
+> personal open-source app), so future updates install over the previous
+> version normally.
+
 To stream from Google Drive: open **File Manager+ → Cloud → Google Drive**, tap a video,
 choose **Open with → Smooth Player**.
 
