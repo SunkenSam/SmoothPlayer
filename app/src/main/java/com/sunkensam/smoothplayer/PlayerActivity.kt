@@ -160,28 +160,30 @@ class PlayerActivity : ComponentActivity(), SurfaceHolder.Callback, MpvListener 
             )
         }
 
-        parseIntent(intent)
-
         audioHelper = PlaybackAudioHelper(
             context = this,
             onPlay = {
+                if (!::mpv.isInitialized) return@PlaybackAudioHelper
                 mpv.setPaused(false)
                 audioHelper.requestAudioFocus()
                 uiState.update { it.copy(paused = false) }
             },
             onPause = {
+                if (!::mpv.isInitialized) return@PlaybackAudioHelper
                 mpv.setPaused(true)
                 uiState.update { it.copy(paused = true) }
             },
-            onSeekBy = { delta -> seekBy(delta) },
-            onSeekTo = { sec -> mpv.seekExact(sec) },
-            onNext = { playNextInFolderIfAny() },
-            onPrevious = { playPreviousInFolderIfAny() },
+            onSeekBy = { delta -> if (::mpv.isInitialized) seekBy(delta) },
+            onSeekTo = { sec -> if (::mpv.isInitialized) mpv.seekExact(sec) },
+            onNext = { if (::mpv.isInitialized) playNextInFolderIfAny() },
+            onPrevious = { if (::mpv.isInitialized) playPreviousInFolderIfAny() },
             onAudioFocusLost = {
+                if (!::mpv.isInitialized) return@PlaybackAudioHelper
                 mpv.setPaused(true)
                 uiState.update { it.copy(paused = true) }
             },
             onAudioFocusDuck = { duck ->
+                if (!::mpv.isInitialized) return@PlaybackAudioHelper
                 if (duck) {
                     lastVolumeBeforeDuck = uiState.value.volumeBoostPct
                     mpv.setVolumeBoost((lastVolumeBeforeDuck * 0.35f).roundToInt())
@@ -191,6 +193,8 @@ class PlayerActivity : ComponentActivity(), SurfaceHolder.Callback, MpvListener 
             },
         )
         audioHelper.requestAudioFocus()
+
+        parseIntent(intent)
 
         mpv = MpvController(this, this)
         mpv.init(settings, currentHeaders)
