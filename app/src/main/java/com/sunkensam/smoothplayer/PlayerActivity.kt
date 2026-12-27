@@ -3,6 +3,7 @@ package com.sunkensam.smoothplayer
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
@@ -49,6 +50,8 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
     private lateinit var speedView: TextView
     private lateinit var hudView: TextView
     private lateinit var lockBtn: TextView
+    private lateinit var drawer: LinearLayout
+    private lateinit var drawerScrim: View
 
     private val handler = Handler(Looper.getMainLooper())
     private var controlsVisible = true
@@ -143,6 +146,23 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
         MPVLib.setOptionString("demuxer-max-bytes", "64MiB")
         MPVLib.setOptionString("demuxer-max-back-bytes", "32MiB")
         MPVLib.setOptionString("sub-auto", "fuzzy")
+        // Subtitle rendering fix: the prebuilt AAR ships no fontconfig/fonts, so
+        // libass had no font to draw text subs with (track selectable, nothing shown).
+        // Point MPV at a config dir + Android system fonts and force visibility.
+        val mpvDir = java.io.File(filesDir, "mpv").apply { mkdirs() }
+        MPVLib.setOptionString("config-dir", mpvDir.absolutePath)
+        MPVLib.setOptionString("cache-dir", cacheDir.absolutePath)
+        MPVLib.setOptionString("sub-fonts-dir", "/system/fonts")
+        MPVLib.setOptionString("sub-font", "sans-serif")
+        MPVLib.setOptionString("osd-font", "sans-serif")
+        MPVLib.setOptionString("sub-visibility", "yes")
+        MPVLib.setOptionString("sub-ass", "yes")
+        MPVLib.setOptionString("sub-scale", "1.0")
+        MPVLib.setOptionString("sub-pos", "95")
+        MPVLib.setOptionString("sub-color", "#FFFFFFFF")
+        MPVLib.setOptionString("sub-border-size", "3")
+        MPVLib.setOptionString("sub-shadow-offset", "1")
+        MPVLib.setOptionString("embeddedfonts", "yes")
         MPVLib.setOptionString("ytdl", "no")
         // Prebuilt AAR ships no CA bundle; without this https streams fail TLS verify.
         MPVLib.setOptionString("tls-verify", "no")
@@ -184,6 +204,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
             else -> u.toString() // http/https/ftp stream URL, played without downloading
         }
         MPVLib.command(arrayOf("loadfile", target))
+        MPVLib.setPropertyString("sub-visibility", "yes")
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) { attachAndLoad() }
@@ -233,33 +254,39 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
         // Top bar: back / title / menu
         topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.argb(160, 0, 0, 0)); setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(190, 5, 8, 12), Color.TRANSPARENT))
+            val side = if (resources.displayMetrics.widthPixels / resources.displayMetrics.density > 900) dp(28) else dp(10)
+            setPadding(side, dp(12), side, dp(18))
         }
-        topBar.addView(iconBtn("←") { finish() })
+        topBar.addView(iconBtn("←", 20f) { finish() })
         titleView = TextView(this).apply {
             text = titleText; setTextColor(Color.WHITE); textSize = 17f
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
         topBar.addView(titleView)
-        topBar.addView(iconBtn("🔒") { setLocked(true) })
-        topBar.addView(iconBtn("⋮") { showMenu() })
+        topBar.addView(iconBtn("⚿", 19f) { setLocked(true) })
+        topBar.addView(iconBtn("⋮", 20f) { showMenu() })
         root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         // Centre: skip back / play-pause / skip forward
         centreBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
         }
-        centreBar.addView(iconBtn("⏪", 34f) { seekBy(-10.0) })
-        playBtn = iconBtn("⏸", 52f) { togglePause() }
+        centreBar.addView(iconBtn("◀◀", 22f) { seekBy(-10.0) })
+        playBtn = iconBtn("❚❚", 34f) { togglePause() }
         centreBar.addView(playBtn)
-        centreBar.addView(iconBtn("⏩", 34f) { seekBy(10.0) })
+        centreBar.addView(iconBtn("▶▶", 22f) { seekBy(10.0) })
         root.addView(centreBar, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
         // Bottom bar: seek + time, then controls incl. PERMANENT speed controller
         bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.argb(160, 0, 0, 0)); setPadding(dp(12), dp(6), dp(12), dp(10))
+            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(Color.argb(200, 5, 8, 12), Color.TRANSPARENT))
+            val side = if (resources.displayMetrics.widthPixels / resources.displayMetrics.density > 900) dp(28) else dp(12)
+            setPadding(side, dp(18), side, dp(10))
         }
         val seekRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         timeView = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; text = "0:00 / 0:00" }
@@ -286,10 +313,10 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
         bottomBar.addView(seekRow)
 
         val ctrlRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        ctrlRow.addView(iconBtn("🔄", 20f) { toggleOrientation() })           // rotate / fullscreen
-        ctrlRow.addView(iconBtn("⛶", 20f) { cycleAspect() })                  // aspect
-        ctrlRow.addView(iconBtn("💬", 20f) { showTrackPicker("sub") })        // subtitles
-        ctrlRow.addView(iconBtn("🎧", 20f) { showTrackPicker("audio") })      // audio track
+        ctrlRow.addView(iconBtn("⟳", 19f) { toggleOrientation() })           // rotate / fullscreen
+        ctrlRow.addView(iconBtn("⛶", 19f) { cycleAspect() })                  // aspect
+        ctrlRow.addView(iconBtn("CC", 15f) { showTrackPicker("sub") })        // subtitles
+        ctrlRow.addView(iconBtn("♪", 20f) { showTrackPicker("audio") })      // audio track
         ctrlRow.addView(Space(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
         // Permanent speed controller: always here whenever controls are shown.
         ctrlRow.addView(iconBtn("−", 22f) { setSpeed((speed - 0.1).coerceAtLeast(0.1)) })
@@ -303,10 +330,26 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
         bottomBar.addView(ctrlRow)
         root.addView(bottomBar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
-        lockBtn = iconBtn("🔓", 24f) { setLocked(false) }.apply { visibility = View.GONE }
+        lockBtn = iconBtn("⚿", 20f) { setLocked(false) }.apply { visibility = View.GONE }
         root.addView(lockBtn, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
             leftMargin = dp(16); bottomMargin = dp(16)
         })
+
+        // Side drawer menu (concept 2): scrim + right panel
+        drawerScrim = View(this).apply {
+            setBackgroundColor(Color.argb(120, 0, 0, 0)); visibility = View.GONE
+            setOnClickListener { hideDrawer() }
+        }
+        root.addView(drawerScrim, FrameLayout.LayoutParams(-1, -1))
+        drawer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE
+            background = GradientDrawable().apply {
+                setColor(Color.argb(242, 16, 22, 32)); cornerRadii = floatArrayOf(dp(18).toFloat(), dp(18).toFloat(), 0f, 0f, 0f, 0f, dp(18).toFloat(), dp(18).toFloat())
+            }
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+        }
+        val drawerWidth = if (resources.displayMetrics.widthPixels / resources.displayMetrics.density > 900) dp(380) else dp(300)
+        root.addView(drawer, FrameLayout.LayoutParams(drawerWidth, -1, Gravity.END))
 
         setContentView(root)
         hideSystemUi()
@@ -314,7 +357,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
 
     private fun iconBtn(label: String, size: Float = 24f, onClick: () -> Unit) = TextView(this).apply {
         text = label; setTextColor(Color.WHITE); textSize = size; gravity = Gravity.CENTER
-        setPadding(dp(12), dp(8), dp(12), dp(8))
+        setPadding(dp(10), dp(7), dp(10), dp(7)); minWidth = dp(44); minHeight = dp(44)
         setOnClickListener { onClick(); scheduleHide() }
     }
 
@@ -383,7 +426,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
             val pos = MPVLib.getPropertyDouble("time-pos") ?: 0.0
             val dur = MPVLib.getPropertyDouble("duration") ?: 0.0
             val paused = MPVLib.getPropertyBoolean("pause") ?: false
-            playBtn.text = if (paused) "▶" else "⏸"
+            playBtn.text = if (paused) "▶" else "❚❚"
             if (!seeking) {
                 if (dur > 0) seekBar.progress = (pos / dur * 1000).toInt()
                 timeView.text = "${fmtTime(pos)} / ${fmtTime(dur)}"
@@ -418,20 +461,38 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
             }.show()
     }
 
+    private fun hideDrawer() { drawer.visibility = View.GONE; drawerScrim.visibility = View.GONE }
+
     private fun showMenu() {
-        val items = arrayOf(
-            "Playback speed (${fmtSpeed(speed)})",
-            "Hold-to-boost speed (${fmtSpeed(holdSpeed)})",
-            "Audio track", "Subtitles", "Aspect ratio", "Rotate screen",
-            if (locked) "Unlock controls" else "Lock controls"
-        )
-        AlertDialog.Builder(this).setTitle(titleText).setItems(items) { _, which ->
-            when (which) {
-                0 -> showSpeedDialog(); 1 -> showHoldSpeedDialog()
-                2 -> showTrackPicker("audio"); 3 -> showTrackPicker("sub")
-                4 -> cycleAspect(); 5 -> toggleOrientation(); 6 -> setLocked(!locked)
+        drawer.removeAllViews()
+        drawer.addView(TextView(this).apply {
+            text = titleText; setTextColor(Color.WHITE); textSize = 16f
+            maxLines = 2; setPadding(0, 0, 0, dp(14))
+        })
+        fun row(icon: String, label: String, value: String, action: () -> Unit) {
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(6), dp(13), dp(6), dp(13))
+                setOnClickListener { hideDrawer(); action() }
             }
-        }.show()
+            r.addView(TextView(this).apply { text = icon; setTextColor(Color.parseColor("#FFB37A")); textSize = 16f; minWidth = dp(36) })
+            r.addView(TextView(this).apply {
+                text = label; setTextColor(Color.WHITE); textSize = 15f
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            })
+            r.addView(TextView(this).apply { text = value; setTextColor(Color.parseColor("#9FB3C8")); textSize = 13f })
+            drawer.addView(r)
+        }
+        row("◐", "Playback speed", fmtSpeed(speed)) { showSpeedDialog() }
+        row("▶▶", "Hold-to-boost", fmtSpeed(holdSpeed)) { showHoldSpeedDialog() }
+        row("♪", "Audio track", "") { showTrackPicker("audio") }
+        row("CC", "Subtitles", "") { showTrackPicker("sub") }
+        row("⛶", "Aspect ratio", "") { cycleAspect() }
+        row("⟳", "Rotate screen", "") { toggleOrientation() }
+        row("⚿", if (locked) "Unlock controls" else "Lock controls", "") { setLocked(!locked) }
+        drawerScrim.visibility = View.VISIBLE
+        drawer.visibility = View.VISIBLE
+        handler.removeCallbacks(hideRunnable)
     }
 
     private fun showTrackPicker(type: String) {
@@ -455,10 +516,16 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
         AlertDialog.Builder(this)
             .setTitle(if (type == "audio") "Audio track" else "Subtitles")
             .setItems(labels.toTypedArray()) { _, which ->
-                if (type == "sub" && which == 0) MPVLib.setPropertyString("sid", "no")
-                else {
+                if (type == "sub" && which == 0) {
+                    MPVLib.setPropertyString("sid", "no")
+                    MPVLib.setPropertyString("sub-visibility", "no")
+                } else {
                     val track = tracks[if (type == "sub") which - 1 else which]
                     MPVLib.setPropertyInt(if (type == "audio") "aid" else "sid", track.id)
+                    if (type == "sub") {
+                        MPVLib.setPropertyString("sub-visibility", "yes")
+                        hud("Subtitles on")
+                    }
                 }
             }.show()
     }
@@ -518,7 +585,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
                 if (speedBeforeHold == null) {
                     speedBeforeHold = speed
                     setSpeed(holdSpeed)
-                    hud("⏩ ${fmtSpeed(holdSpeed)}")
+                    hud("▶▶ ${fmtSpeed(holdSpeed)}")
                 }
             }
         })
@@ -542,12 +609,12 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
                         if (gestureMode == 1) {
                             val b = (startBrightness - dy / v.height).coerceIn(0.01f, 1f)
                             window.attributes = window.attributes.apply { screenBrightness = b }
-                            hud("☀ ${(b * 100).toInt()}%")
+                            hud("Brightness ${(b * 100).toInt()}%")
                         } else if (gestureMode == 2) {
                             val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                             val vol = (startVolume - dy / v.height * max).toInt().coerceIn(0, max)
                             audio.setStreamVolume(AudioManager.STREAM_MUSIC, vol, 0)
-                            hud("🔊 ${(vol * 100 / max.coerceAtLeast(1))}%")
+                            hud("Volume ${(vol * 100 / max.coerceAtLeast(1))}%")
                         }
                     }
                 }

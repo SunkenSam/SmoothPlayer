@@ -25,6 +25,8 @@ of VLC's codec support.
 - **Lock controls** — lock button hides everything except a small unlock button.
 - **Aspect ratio** — Fit / Fill (crop) / Stretch / 16:9 / 4:3.
 - **Audio & subtitle track picker** — embedded tracks with language/codec labels, subtitles can be turned off.
+  Subtitle rendering uses Android system fonts (`/system/fonts`) with visibility forced on,
+  so text subtitles actually draw (v1.2.0 fix).
 - **Resume playback** — remembers where you stopped, per file/stream.
 - **Open with / streaming from other apps** — Smooth Player registers for `video/*`, `audio/*`
   and http/https/content/file streams, so it appears in other apps' "Open with" list.
@@ -34,6 +36,9 @@ of VLC's codec support.
   **Videos / Audio / Folders** tabs with thumbnails, search, sort by name / date / size /
   duration, rescan button, folder grouping, and long-press Play / Details. Recent items,
   Open file and Open stream URL stay in the menu / Recent tab.
+- **Tablet-polished UI (v1.2.0)** — Continue watching hero row over a glassy dark library,
+  multi-column card grid on large screens (tuned for Galaxy Tab S9 FE+), refined smaller
+  flat player icons with gradient control bars, and a side-drawer player menu.
 
 ## 🎞 Codec & format support
 
