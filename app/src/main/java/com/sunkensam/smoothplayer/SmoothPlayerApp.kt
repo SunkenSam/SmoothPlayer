@@ -1,6 +1,7 @@
 package com.sunkensam.smoothplayer
 
 import android.app.Application
+import com.sunkensam.smoothplayer.data.CrashStore
 import com.sunkensam.smoothplayer.data.HistoryStore
 import com.sunkensam.smoothplayer.data.MediaRepository
 import com.sunkensam.smoothplayer.data.SettingsStore
@@ -18,6 +19,7 @@ class SmoothPlayerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashStore.install(this)
         historyStore = HistoryStore(this)
         settingsStore = SettingsStore(this)
         mediaRepository = MediaRepository(this)

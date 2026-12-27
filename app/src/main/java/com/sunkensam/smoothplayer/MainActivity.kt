@@ -1,6 +1,9 @@
 package com.sunkensam.smoothplayer
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -12,18 +15,49 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sunkensam.smoothplayer.data.CrashStore
 import com.sunkensam.smoothplayer.data.HistoryEntry
 import com.sunkensam.smoothplayer.data.MediaItem
 import com.sunkensam.smoothplayer.ui.home.HomeScreen
 import com.sunkensam.smoothplayer.ui.home.HomeViewModel
+import com.sunkensam.smoothplayer.ui.theme.SmoothColors
+import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
 import com.sunkensam.smoothplayer.ui.theme.SmoothPlayerTheme
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: HomeViewModel by viewModels()
+    private var crashReportDialog by mutableStateOf<String?>(null)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -50,6 +84,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        crashReportDialog = CrashStore.consumePendingReport(this)
 
         val granted = hasMediaPermission()
         viewModel.setHasPermission(granted)
@@ -95,12 +131,92 @@ class MainActivity : ComponentActivity() {
                     onShareItem = { shareMedia(it) },
                     onDeleteItem = { deleteMedia(it) },
                 )
+
+                crashReportDialog?.let { report ->
+                    Dialog(onDismissRequest = { crashReportDialog = null }) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(SmoothDimens.GlassRadius))
+                                .background(SmoothColors.DrawerBg)
+                                .border(1.dp, SmoothColors.GlassBorder, RoundedCornerShape(SmoothDimens.GlassRadius))
+                                .padding(18.dp),
+                        ) {
+                            Text(
+                                text = "Last crash details",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SmoothColors.TextMain,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Copy and share this message so the exact bug can be fixed:",
+                                fontSize = 12.sp,
+                                color = SmoothColors.TextSecondary,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 280.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SmoothColors.HomeBg)
+                                    .border(1.dp, SmoothColors.GlassBorder, RoundedCornerShape(10.dp))
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(10.dp),
+                            ) {
+                                Text(
+                                    text = report,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = SmoothColors.TextMain,
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(CircleShape)
+                                        .background(SmoothColors.Accent)
+                                        .clickable {
+                                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText("SmoothPlayer Crash", report))
+                                            Toast.makeText(this@MainActivity, "Crash log copied", Toast.LENGTH_SHORT).show()
+                                        }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("Copy", color = SmoothColors.TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(CircleShape)
+                                        .background(SmoothColors.GlassFill)
+                                        .clickable { crashReportDialog = null }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("Dismiss", color = SmoothColors.TextMain, fontSize = 14.sp)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        if (crashReportDialog == null) {
+            crashReportDialog = CrashStore.consumePendingReport(this)
+        }
         val granted = hasMediaPermission()
         if (granted && !viewModel.uiState.value.hasPermission) {
             viewModel.setHasPermission(true)
@@ -113,6 +229,7 @@ class MainActivity : ComponentActivity() {
     override fun onBackPressed() {
         val state = viewModel.uiState.value
         when {
+            crashReportDialog != null -> crashReportDialog = null
             state.searchExpanded -> viewModel.toggleSearchExpanded(false)
             state.folderFilter != null -> viewModel.clearFolderFilter()
             else -> @Suppress("DEPRECATION") super.onBackPressed()
@@ -155,18 +272,23 @@ class MainActivity : ComponentActivity() {
         isVideo: Boolean,
         dataPath: String? = null,
     ) {
-        startActivity(
-            Intent(this, PlayerActivity::class.java).apply {
-                action = Intent.ACTION_VIEW
-                data = uri
-                putExtra("title", title)
-                putExtra("folder", folder)
-                putExtra("from_start", fromStart)
-                putExtra("is_video", isVideo)
-                if (!dataPath.isNullOrBlank()) putExtra("data_path", dataPath)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            },
-        )
+        try {
+            startActivity(
+                Intent(this, PlayerActivity::class.java).apply {
+                    action = Intent.ACTION_VIEW
+                    data = uri
+                    putExtra("title", title)
+                    putExtra("folder", folder)
+                    putExtra("from_start", fromStart)
+                    putExtra("is_video", isVideo)
+                    if (!dataPath.isNullOrBlank()) putExtra("data_path", dataPath)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },
+            )
+        } catch (t: Throwable) {
+            CrashStore.record(this, "MainActivity.launchPlayer", t, markPending = false)
+            crashReportDialog = CrashStore.getLastReport(this)
+        }
     }
 
     private fun shareMedia(item: MediaItem) {

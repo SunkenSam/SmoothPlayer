@@ -119,85 +119,106 @@ class MpvController(
 
     private var pfd: ParcelFileDescriptor? = null
     private var surfaceAttached = false
+    private var voDisabledForSurfaceLoss = false
     private var currentHeaders: String? = null
     private var pendingSidecars: List<String> = emptyList()
     private var lastSurfaceWidth = 1
     private var lastSurfaceHeight = 1
 
-    fun init(settings: AppSettings, headers: String?) {
-        if (isReady) return
+    fun init(settings: AppSettings, headers: String?): Result<Unit> {
+        if (isReady) return Result.success(Unit)
         currentHeaders = headers
-        MPVLib.create(context)
-        isReady = true
+        return try {
+            MPVLib.create(context)
+            isReady = true
 
-        val mpvDir = File(context.filesDir, "mpv").apply { mkdirs() }
-        val fontsDir = File(context.filesDir, "fonts").apply { mkdirs() }
-        extractAssetIfNeeded("fonts/NotoSans-Regular.ttf", File(fontsDir, "NotoSans-Regular.ttf"), 100_000L)
-        val caFile = File(mpvDir, "cacert.pem")
-        extractAssetIfNeeded("cacert.pem", caFile, 20_000L)
+            val mpvDir = File(context.filesDir, "mpv").apply { mkdirs() }
+            val fontsDir = File(context.filesDir, "fonts").apply { mkdirs() }
+            extractAssetIfNeeded("fonts/NotoSans-Regular.ttf", File(fontsDir, "NotoSans-Regular.ttf"), 100_000L)
+            val caFile = File(mpvDir, "cacert.pem")
+            extractAssetIfNeeded("cacert.pem", caFile, 20_000L)
 
+            try {
+                File(mpvDir, "fonts.conf").writeText(
+                    "<?xml version=\"1.0\"?><fontconfig>" +
+                        "<dir>${fontsDir.absolutePath}</dir><dir>/system/fonts</dir>" +
+                        "<cachedir>${context.cacheDir.absolutePath}/fontconfig</cachedir>" +
+                        "<alias><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias>" +
+                        "</fontconfig>",
+                )
+            } catch (_: Throwable) {}
+
+            // Match v1.3.1 proven option sequence; set force-window before init().
+            safeSetOption("vo", "gpu")
+            safeSetOption("gpu-context", "android")
+            safeSetOption("force-window", "yes")
+            safeSetOption("hwdec", settings.hwDecoder.mpvValue)
+            safeSetOption("ao", "audiotrack")
+            safeSetOption("volume-max", "200")
+            safeSetOption("cache", "yes")
+            safeSetOption("demuxer-max-bytes", "64MiB")
+            safeSetOption("demuxer-max-back-bytes", "32MiB")
+            safeSetOption("sub-auto", "fuzzy")
+
+            safeSetOption("config-dir", mpvDir.absolutePath)
+            safeSetOption("cache-dir", context.cacheDir.absolutePath)
+            safeSetOption("sub-fonts-dir", fontsDir.absolutePath)
+            safeSetOption("sub-font", "Noto Sans")
+            safeSetOption("osd-font", "Noto Sans")
+            safeSetOption("sub-visibility", "yes")
+            safeSetOption("sub-ass", "yes")
+            safeSetOption("sub-ass-override", settings.subAssOverride.mpvValue)
+            safeSetOption("blend-subtitles", "yes")
+            safeSetOption("sub-scale", "1.0")
+            safeSetOption("sub-font-size", settings.subFontSize.toString())
+            safeSetOption("sub-pos", settings.subPos.toString())
+            safeSetOption("sub-color", settings.subColor)
+            safeSetOption("sub-border-color", "#FF000000")
+            safeSetOption("sub-border-size", "3")
+            safeSetOption("sub-shadow-offset", "1")
+            safeSetOption("embeddedfonts", "yes")
+            safeSetOption("demuxer-mkv-subtitle-preroll", "yes")
+            safeSetOption("sub-fix-timing", "yes")
+            safeSetOption("ytdl", "no")
+            safeSetOption("keep-open", "yes")
+            safeSetOption("hr-seek", "yes")
+
+            // S1: Enable TLS verification using bundled CA certificates.
+            if (caFile.exists() && caFile.length() > 20_000L) {
+                safeSetOption("tls-verify", "yes")
+                safeSetOption("tls-ca-file", caFile.absolutePath)
+            } else {
+                safeSetOption("tls-verify", "no")
+            }
+
+            if (!headers.isNullOrBlank()) {
+                safeSetOption("http-header-fields", headers)
+            }
+
+            MPVLib.init()
+            MPVLib.addObserver(this)
+            safeObserve("pause", MPVLib.MPV_FORMAT_FLAG)
+            safeObserve("paused-for-cache", MPVLib.MPV_FORMAT_FLAG)
+            safeObserve("speed", MPVLib.MPV_FORMAT_DOUBLE)
+            safeObserve("sid", MPVLib.MPV_FORMAT_INT64)
+            safeObserve("aid", MPVLib.MPV_FORMAT_INT64)
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            isReady = false
+            Result.failure(t)
+        }
+    }
+
+    private fun safeSetOption(name: String, value: String) {
         try {
-            File(mpvDir, "fonts.conf").writeText(
-                "<?xml version=\"1.0\"?><fontconfig>" +
-                    "<dir>${fontsDir.absolutePath}</dir><dir>/system/fonts</dir>" +
-                    "<cachedir>${context.cacheDir.absolutePath}/fontconfig</cachedir>" +
-                    "<alias><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias>" +
-                    "</fontconfig>",
-            )
-        } catch (_: Exception) {}
+            MPVLib.setOptionString(name, value)
+        } catch (_: Throwable) {}
+    }
 
-        MPVLib.setOptionString("vo", "gpu")
-        MPVLib.setOptionString("gpu-context", "android")
-        MPVLib.setOptionString("hwdec", settings.hwDecoder.mpvValue)
-        MPVLib.setOptionString("ao", "audiotrack")
-        MPVLib.setOptionString("volume-max", "200")
-        MPVLib.setOptionString("cache", "yes")
-        MPVLib.setOptionString("demuxer-max-bytes", "64MiB")
-        MPVLib.setOptionString("demuxer-max-back-bytes", "32MiB")
-        MPVLib.setOptionString("sub-auto", "fuzzy")
-
-        MPVLib.setOptionString("config-dir", mpvDir.absolutePath)
-        MPVLib.setOptionString("cache-dir", context.cacheDir.absolutePath)
-        MPVLib.setOptionString("sub-fonts-dir", fontsDir.absolutePath)
-        MPVLib.setOptionString("sub-font", "Noto Sans")
-        MPVLib.setOptionString("osd-font", "Noto Sans")
-        MPVLib.setOptionString("sub-visibility", "yes")
-        MPVLib.setOptionString("sub-ass", "yes")
-        MPVLib.setOptionString("sub-ass-override", settings.subAssOverride.mpvValue)
-        MPVLib.setOptionString("blend-subtitles", "yes")
-        MPVLib.setOptionString("sub-scale", "1.0")
-        MPVLib.setOptionString("sub-font-size", settings.subFontSize.toString())
-        MPVLib.setOptionString("sub-pos", settings.subPos.toString())
-        MPVLib.setOptionString("sub-color", settings.subColor)
-        MPVLib.setOptionString("sub-border-color", "#FF000000")
-        MPVLib.setOptionString("sub-border-size", "3")
-        MPVLib.setOptionString("sub-shadow-offset", "1")
-        MPVLib.setOptionString("embeddedfonts", "yes")
-        MPVLib.setOptionString("demuxer-mkv-subtitle-preroll", "yes")
-        MPVLib.setOptionString("sub-fix-timing", "yes")
-        MPVLib.setOptionString("ytdl", "no")
-        MPVLib.setOptionString("keep-open", "yes")
-        MPVLib.setOptionString("hr-seek", "yes")
-
-        // S1: Enable TLS verification using bundled CA certificates.
-        if (caFile.exists() && caFile.length() > 20_000L) {
-            MPVLib.setOptionString("tls-verify", "yes")
-            MPVLib.setOptionString("tls-ca-file", caFile.absolutePath)
-        } else {
-            MPVLib.setOptionString("tls-verify", "yes")
-        }
-
-        if (!headers.isNullOrBlank()) {
-            MPVLib.setOptionString("http-header-fields", headers)
-        }
-
-        MPVLib.init()
-        MPVLib.addObserver(this)
-        MPVLib.observeProperty("pause", MPVLib.MPV_FORMAT_FLAG)
-        MPVLib.observeProperty("paused-for-cache", MPVLib.MPV_FORMAT_FLAG)
-        MPVLib.observeProperty("speed", MPVLib.MPV_FORMAT_DOUBLE)
-        MPVLib.observeProperty("sid", MPVLib.MPV_FORMAT_INT64)
-        MPVLib.observeProperty("aid", MPVLib.MPV_FORMAT_INT64)
+    private fun safeObserve(name: String, format: Int) {
+        try {
+            MPVLib.observeProperty(name, format)
+        } catch (_: Throwable) {}
     }
 
     private fun extractAssetIfNeeded(assetPath: String, dest: File, minBytes: Long) {
@@ -209,7 +230,7 @@ class MpvController(
                     input.copyTo(output)
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     /** B2: Attach surface without reloading the currently loaded file. */
@@ -217,15 +238,19 @@ class MpvController(
         if (!isReady || !surface.isValid) return
         try {
             MPVLib.attachSurface(surface)
-            MPVLib.setOptionString("force-window", "yes")
-            MPVLib.setPropertyString("vo", "gpu")
+            // Only restore vo=gpu if detachSurface() previously cleared it (avoids
+            // re-initializing vo=gpu mid-startup before surfaceChanged sets size).
+            if (voDisabledForSurfaceLoss) {
+                voDisabledForSurfaceLoss = false
+                MPVLib.setPropertyString("vo", "gpu")
+            }
             if (width > 0 && height > 0) {
                 lastSurfaceWidth = width
                 lastSurfaceHeight = height
                 MPVLib.setPropertyString("android-surface-size", "${width}x$height")
             }
             surfaceAttached = true
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     fun updateSurfaceSize(width: Int, height: Int) {
@@ -234,19 +259,20 @@ class MpvController(
         lastSurfaceHeight = height
         try {
             MPVLib.setPropertyString("android-surface-size", "${width}x$height")
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     /** B2: Disable vo before detaching surface to avoid GPU surface loss / restart bugs. */
     fun detachSurface() {
         if (!isReady || !surfaceAttached) return
         surfaceAttached = false
+        voDisabledForSurfaceLoss = true
         try {
             MPVLib.setPropertyString("vo", "null")
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
         try {
             MPVLib.detachSurface()
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
     }
 
     /** B2: Only load if URI changed (or explicit forceReload = true). */
@@ -266,8 +292,6 @@ class MpvController(
         return try {
             if (!headers.isNullOrBlank()) {
                 MPVLib.setPropertyString("http-header-fields", headers)
-            } else {
-                MPVLib.setPropertyString("http-header-fields", "")
             }
             val target: String = when (uri.scheme) {
                 "content" -> {
@@ -280,12 +304,13 @@ class MpvController(
                 else -> uriStr
             }
             loadedUri = uriStr
-            MPVLib.command(arrayOf("loadfile", target, "replace"))
-            MPVLib.setPropertyBoolean("sub-visibility", true)
-            MPVLib.setPropertyBoolean("pause", false)
+            MPVLib.command(arrayOf("loadfile", target))
+            try {
+                MPVLib.setPropertyBoolean("sub-visibility", true)
+            } catch (_: Throwable) {}
             Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
@@ -556,34 +581,41 @@ class MpvController(
         try {
             MPVLib.removeObserver(this)
             MPVLib.destroy()
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
         isReady = false
         surfaceAttached = false
+        voDisabledForSurfaceLoss = false
         loadedUri = null
         try {
             pfd?.close()
-        } catch (_: Exception) {}
+        } catch (_: Throwable) {}
         pfd = null
     }
 
     override fun event(eventId: Int) {
-        if (eventId == MPVLib.MPV_EVENT_END_FILE) {
-            listener.onMpvEndFile(isEofReached())
-        }
+        try {
+            if (eventId == MPVLib.MPV_EVENT_END_FILE) {
+                listener.onMpvEndFile(isEofReached())
+            }
+        } catch (_: Throwable) {}
     }
 
     override fun eventProperty(property: String) {}
     override fun eventProperty(property: String, value: Long) {}
     override fun eventProperty(property: String, value: Double) {
-        listener.onMpvPropertyDouble(property, value)
+        try {
+            listener.onMpvPropertyDouble(property, value)
+        } catch (_: Throwable) {}
     }
     override fun eventProperty(property: String, value: Boolean) {
-        listener.onMpvPropertyBoolean(property, value)
+        try {
+            listener.onMpvPropertyBoolean(property, value)
+        } catch (_: Throwable) {}
     }
     override fun eventProperty(property: String, value: String) {}
 
-    private fun safeGetDouble(prop: String): Double? = if (!isReady) null else try { MPVLib.getPropertyDouble(prop) } catch (_: Exception) { null }
-    private fun safeGetInt(prop: String): Int? = if (!isReady) null else try { MPVLib.getPropertyInt(prop) } catch (_: Exception) { null }
-    private fun safeGetBoolean(prop: String): Boolean? = if (!isReady) null else try { MPVLib.getPropertyBoolean(prop) } catch (_: Exception) { null }
-    private fun safeGetString(prop: String): String? = if (!isReady) null else try { MPVLib.getPropertyString(prop) } catch (_: Exception) { null }
+    private fun safeGetDouble(prop: String): Double? = if (!isReady) null else try { MPVLib.getPropertyDouble(prop) } catch (_: Throwable) { null }
+    private fun safeGetInt(prop: String): Int? = if (!isReady) null else try { MPVLib.getPropertyInt(prop) } catch (_: Throwable) { null }
+    private fun safeGetBoolean(prop: String): Boolean? = if (!isReady) null else try { MPVLib.getPropertyBoolean(prop) } catch (_: Throwable) { null }
+    private fun safeGetString(prop: String): String? = if (!isReady) null else try { MPVLib.getPropertyString(prop) } catch (_: Throwable) { null }
 }

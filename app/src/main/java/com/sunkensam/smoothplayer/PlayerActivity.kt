@@ -17,9 +17,9 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.FileProvider
@@ -28,6 +28,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.sunkensam.smoothplayer.data.AspectMode
+import com.sunkensam.smoothplayer.data.CrashStore
 import com.sunkensam.smoothplayer.data.MediaFormat
 import com.sunkensam.smoothplayer.data.MediaItem
 import com.sunkensam.smoothplayer.data.RememberScope
@@ -53,7 +54,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
-class PlayerActivity : ComponentActivity(), SurfaceHolder.Callback, MpvListener {
+class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener {
 
     private lateinit var app: SmoothPlayerApp
     private lateinit var mpv: MpvController
@@ -194,11 +195,31 @@ class PlayerActivity : ComponentActivity(), SurfaceHolder.Callback, MpvListener 
         )
         audioHelper.requestAudioFocus()
 
-        parseIntent(intent)
-
         mpv = MpvController(this, this)
-        mpv.init(settings, currentHeaders)
-        mpv.setAspectMode(settings.defaultAspect)
+        try {
+            parseIntent(intent)
+            val initRes = mpv.init(settings, currentHeaders)
+            if (initRes.isFailure) {
+                val err = initRes.exceptionOrNull()
+                if (err != null) CrashStore.record(this, "MpvController.init", err)
+                uiState.update {
+                    it.copy(
+                        buffering = false,
+                        errorMessage = "MPV engine failed to start: ${err?.javaClass?.simpleName}: ${err?.message}",
+                    )
+                }
+            } else if (settings.defaultAspect != AspectMode.FIT) {
+                mpv.setAspectMode(settings.defaultAspect)
+            }
+        } catch (t: Throwable) {
+            CrashStore.record(this, "PlayerActivity.onCreate", t)
+            uiState.update {
+                it.copy(
+                    buffering = false,
+                    errorMessage = "Player startup error: ${t.javaClass.simpleName}: ${t.message}",
+                )
+            }
+        }
 
         setContent {
             SmoothPlayerTheme {
@@ -246,11 +267,13 @@ class PlayerActivity : ComponentActivity(), SurfaceHolder.Callback, MpvListener 
     }
 
     private fun hideSystemUi() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        try {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                hide(WindowInsetsCompat.Type.systemBars())
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } catch (_: Throwable) {}
     }
 
     private fun parseIntent(intent: Intent) {
@@ -324,29 +347,31 @@ class PlayerActivity : ComponentActivity(), SurfaceHolder.Callback, MpvListener 
 
     private fun loadFolderQueueAndThumb(uri: Uri) {
         lifecycleScope.launch(Dispatchers.IO) {
-            val showWa = app.settingsStore.settings.value.showWhatsAppFolders
-            val resolvedItem = if (currentFolder.isBlank() || currentDataPath.isNullOrBlank()) {
-                app.mediaRepository.findByUri(uri.toString(), showWa)
-            } else null
-            if (resolvedItem != null) {
-                if (currentFolder.isBlank()) currentFolder = resolvedItem.folder
-                if (currentDataPath.isNullOrBlank()) currentDataPath = resolvedItem.dataPath
-                isVideo = resolvedItem.isVideo
-            }
-            val siblings = if (currentFolder.isNotBlank()) {
-                app.mediaRepository.scanFolderSiblings(currentFolder, isVideo, showWa)
-            } else emptyList()
-            val posMs = app.historyStore.getEntry(uri.toString())?.positionMs ?: 0L
-            val durMs = resolvedItem?.durationMs ?: 0L
-            val thumb = app.thumbnailCache.getHeroFrame(uri, posMs, durMs, isVideo)
-            withContext(Dispatchers.Main) {
-                uiState.update {
-                    it.copy(
-                        upNextItems = siblings,
-                        drawerThumb = thumb ?: it.drawerThumb,
-                    )
+            try {
+                val showWa = app.settingsStore.settings.value.showWhatsAppFolders
+                val resolvedItem = if (currentFolder.isBlank() || currentDataPath.isNullOrBlank()) {
+                    app.mediaRepository.findByUri(uri.toString(), showWa)
+                } else null
+                if (resolvedItem != null) {
+                    if (currentFolder.isBlank()) currentFolder = resolvedItem.folder
+                    if (currentDataPath.isNullOrBlank()) currentDataPath = resolvedItem.dataPath
+                    isVideo = resolvedItem.isVideo
                 }
-            }
+                val siblings = if (currentFolder.isNotBlank()) {
+                    app.mediaRepository.scanFolderSiblings(currentFolder, isVideo, showWa)
+                } else emptyList()
+                // Use cached card thumbnail instead of spawning MediaMetadataRetriever
+                // concurrently with libmpv opening the same URI (which can contend for HW codecs).
+                val thumb = resolvedItem?.let { app.thumbnailCache.getCardThumb(it) }
+                withContext(Dispatchers.Main) {
+                    uiState.update {
+                        it.copy(
+                            upNextItems = siblings,
+                            drawerThumb = thumb ?: it.drawerThumb,
+                        )
+                    }
+                }
+            } catch (_: Throwable) {}
         }
     }
 
@@ -423,7 +448,7 @@ class PlayerActivity : ComponentActivity(), SurfaceHolder.Callback, MpvListener 
     }
 
     private fun pollMpvState() {
-        if (!mpv.isReady) return
+        if (!::mpv.isInitialized || !mpv.isReady || mpv.loadedUri == null) return
         val pos = mpv.getPositionSec()
         val dur = mpv.getDurationSec()
         val cache = mpv.getCacheTimeSec()
@@ -545,6 +570,7 @@ class PlayerActivity : ComponentActivity(), SurfaceHolder.Callback, MpvListener 
 
     // ---------- SurfaceHolder.Callback (B2: separate attach from load!) ----------
     override fun surfaceCreated(holder: SurfaceHolder) {
+        if (!::mpv.isInitialized || !mpv.isReady) return
         val sv = surfaceView
         mpv.attachSurface(holder.surface, sv?.width ?: 0, sv?.height ?: 0)
         // B2: Only load if this URI hasn't already been loaded!
@@ -554,12 +580,15 @@ class PlayerActivity : ComponentActivity(), SurfaceHolder.Callback, MpvListener 
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        if (!::mpv.isInitialized || !mpv.isReady) return
         mpv.updateSurfaceSize(width, height)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         savePositionNow()
-        mpv.detachSurface()
+        if (::mpv.isInitialized && mpv.isReady) {
+            mpv.detachSurface()
+        }
     }
 
     // ---------- MpvListener ----------
@@ -656,6 +685,7 @@ class PlayerActivity : ComponentActivity(), SurfaceHolder.Callback, MpvListener 
     }
 
     private fun savePositionNow() {
+        if (!::mpv.isInitialized || !mpv.isReady) return
         val u = currentUri ?: return
         val posSec = mpv.getPositionSec()
         val durSec = mpv.getDurationSec()
@@ -718,10 +748,16 @@ class PlayerActivity : ComponentActivity(), SurfaceHolder.Callback, MpvListener 
         override fun onSurfaceViewReady(surfaceView: SurfaceView) {
             this@PlayerActivity.surfaceView = surfaceView
             surfaceView.holder.addCallback(this@PlayerActivity)
-            if (surfaceView.holder.surface?.isValid == true) {
-                mpv.attachSurface(surfaceView.holder.surface, surfaceView.width, surfaceView.height)
-                if (mpv.loadedUri != currentUri?.toString()) {
-                    loadCurrentIfReady(forceReload = false)
+            surfaceView.post {
+                try {
+                    if (surfaceView.holder.surface?.isValid == true) {
+                        mpv.attachSurface(surfaceView.holder.surface, surfaceView.width, surfaceView.height)
+                        if (mpv.loadedUri != currentUri?.toString()) {
+                            loadCurrentIfReady(forceReload = false)
+                        }
+                    }
+                } catch (t: Throwable) {
+                    CrashStore.record(this@PlayerActivity, "onSurfaceViewReady", t)
                 }
             }
         }
@@ -1113,14 +1149,18 @@ class PlayerActivity : ComponentActivity(), SurfaceHolder.Callback, MpvListener 
 
     override fun onPause() {
         super.onPause()
-        savePositionNow()
-        val keepAudioAlive = !isVideo && app.settingsStore.settings.value.backgroundAudio && !mpv.isPaused()
-        if (keepAudioAlive) {
-            PlaybackService.update(this, uiState.value.cleanTitle, "Audio playing", true)
-        } else if (!isInPictureInPictureMode) {
-            mpv.setPaused(true)
-            uiState.update { it.copy(paused = true) }
-        }
+        try {
+            savePositionNow()
+            if (::mpv.isInitialized && mpv.isReady) {
+                val keepAudioAlive = !isVideo && app.settingsStore.settings.value.backgroundAudio && !mpv.isPaused()
+                if (keepAudioAlive) {
+                    PlaybackService.update(this, uiState.value.cleanTitle, "Audio playing", true)
+                } else if (!isInPictureInPictureMode) {
+                    mpv.setPaused(true)
+                    uiState.update { it.copy(paused = true) }
+                }
+            }
+        } catch (_: Throwable) {}
     }
 
     override fun onResume() {
@@ -1130,11 +1170,17 @@ class PlayerActivity : ComponentActivity(), SurfaceHolder.Callback, MpvListener 
     }
 
     override fun onDestroy() {
-        savePositionNow()
+        try {
+            savePositionNow()
+        } catch (_: Throwable) {}
         handler.removeCallbacksAndMessages(null)
         PlaybackService.stop(this)
-        audioHelper.release()
-        mpv.destroy()
+        try {
+            if (::audioHelper.isInitialized) audioHelper.release()
+        } catch (_: Throwable) {}
+        try {
+            if (::mpv.isInitialized) mpv.destroy()
+        } catch (_: Throwable) {}
         ioExec.shutdownNow()
         super.onDestroy()
     }
