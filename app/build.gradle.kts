@@ -3,15 +3,11 @@ import java.util.Base64
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Stable signing (v1.3.1): CI runners previously generated a fresh debug key
-// per build, so Android refused to install a new APK over the old one
-// ("App not installed"). The dedicated keystore is committed base64-encoded
-// as keystore.b64 in the repo root and decoded here at configuration time
-// if missing, so every build is signed with the same key and updates
-// install over the previous version. Personal open-source app; password
-// intentionally public (see README). Update continuity, not identity security.
+// Stable signing (v1.3.1+): keeps update continuity so new APKs install cleanly
+// over the previous version. See README for details on S2 key rotation.
 val keystoreFile = rootProject.file("smoothplayer.keystore")
 if (!keystoreFile.exists()) {
     val b64 = rootProject.file("keystore.b64")
@@ -23,22 +19,25 @@ if (!keystoreFile.exists()) {
 android {
     namespace = "com.sunkensam.smoothplayer"
     compileSdk = 35
+
     signingConfigs {
         create("stable") {
             storeFile = keystoreFile
-            storePassword = "smoothplayer"
-            keyAlias = "smoothplayer"
-            keyPassword = "smoothplayer"
+            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "smoothplayer"
+            keyAlias = System.getenv("KEY_ALIAS") ?: "smoothplayer"
+            keyPassword = System.getenv("KEY_PASSWORD") ?: "smoothplayer"
         }
     }
+
     defaultConfig {
         applicationId = "com.sunkensam.smoothplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.3.1"
+        versionCode = 6
+        versionName = "2.0.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -50,13 +49,46 @@ android {
             signingConfig = signingConfigs.getByName("stable")
         }
     }
-    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = "17" }
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
 }
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
-    implementation("androidx.core:core-ktx:1.13.1")
+    val composeBom = platform("androidx.compose:compose-bom:2025.02.00")
+    implementation(composeBom)
+
+    implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.media:media:1.7.0")
+
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.animation:animation")
+
     implementation("dev.jdtech.mpv:libmpv:0.5.1")
 }

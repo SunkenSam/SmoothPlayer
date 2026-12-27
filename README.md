@@ -1,135 +1,67 @@
 # ▶ Smooth Player
 
-**A VLC-style Android video player with the MPV engine — built for smooth playback-speed changes.**
+**A VLC-style Android video player with the MPV engine — rebuilt in Jetpack Compose (v2.0.0) for smooth playback-speed changes.**
 
-Smooth Player recreates the familiar VLC for Android player experience (layout, controls and
-gestures) on top of [libmpv](https://mpv.io) instead of libVLC. Why? In VLC, changing playback
-speed often freezes the video, lets the audio run ahead, and only re-syncs a few seconds later.
-MPV changes speed cleanly, so 1.25x / 1.5x / 2x actually feels smooth — while keeping almost all
-of VLC's codec support.
+Smooth Player recreates a clean, modern video player experience on top of [libmpv](https://mpv.io) instead of libVLC. Why? In VLC, changing playback speed often freezes the video, lets the audio run ahead, and only re-syncs a few seconds later. MPV changes speed cleanly, so 1.25x / 1.5x / 2x actually feels smooth — while keeping almost all of VLC's codec support.
 
 > Personal open-source project. Not affiliated with VLC / VideoLAN or with the MPV project.
 
-## ✨ Features
+## ✨ What's New in v2.0.0
 
-- **VLC-like player UI** — top bar (back, title, lock, menu), centre skip/play/pause,
-  bottom seek bar with elapsed/total time, rotate, aspect ratio, subtitle & audio-track pickers.
-- **Smooth speed change** — MPV engine, no freeze-then-catch-up when you change speed.
-- **Permanent speed controller** — the `−  1.00x  +` control is always visible whenever the
-  player controls are shown (in VLC it only appears after you've changed speed). Tap the speed
-  label for presets from 0.25x to 3x.
-- **Touch-and-hold to boost** — press and hold on the video to jump to your chosen custom
-  speed (default 2.00x, configurable in the speed menu); release to return to your previous speed.
-- **Gestures** — single tap show/hide controls, double-tap left/right to seek ∓10s,
-  swipe left side for brightness, right side for volume, pinch to zoom.
-- **Lock controls** — lock button hides everything except a small unlock button.
-- **Aspect ratio** — Fit / Fill (crop) / Stretch / 16:9 / 4:3.
-- **Audio & subtitle track picker** — embedded tracks with language/codec labels, subtitles can be turned off.
-  Subtitle rendering bundles Noto Sans (extracted at runtime with a fontconfig config,
-  `blend-subtitles`, forced ASS style override, boolean `sub-visibility`, verified `sid`),
-  so text subtitles actually draw (v1.3.0 deep fix; v1.2.0 system-font attempt was insufficient).
-- **Resume playback** — remembers where you stopped, per file/stream.
-- **Open with / streaming from other apps** — Smooth Player registers for `video/*`, `audio/*`
-  and http/https/content/file streams, so it appears in other apps' "Open with" list.
-  In **File Manager+**, open a Google Drive video with *Open with → Smooth Player* and it
-  streams without downloading first. Stream headers passed by the sending app are honoured.
-- **VLC-like library** — home screen scans your phone's media (MediaStore) into
-  **Videos / Audio / Folders** tabs with thumbnails, search, sort by name / date / size /
-  duration, rescan button, folder grouping, and long-press Play / Details. Recent items,
-  Open file and Open stream URL stay in the menu / Recent tab.
-- **Concept-faithful tablet UI (v1.3.0)** — Home concept 4: glassy Continue Watching hero
-  with thumbnail backdrop, Resume pill and progress, Up Next card, pill tabs/search, bottom
-  nav, tight library cards (thumbnail, duration badge, title, size/folder) in a 4-column
-  Tab S9 FE+ grid. Player concept 1: gradient bars, white circular centre play, orange seek
-  with buffered bar, permanent speed pill, refined (slightly enlarged) flat icons.
-  Menu concept 2: side drawer with header, now-playing card, grouped rows with values,
-  lock switch and progress footer.
-
-## 🎞 Codec & format support
-
-Powered by MPV + FFmpeg, so nearly everything VLC plays, Smooth Player plays:
-
-| | Supported |
-|---|---|
-| Containers | MKV, WebM, MP4, MOV, AVI, TS/M2TS, MPG, OGG/OGV, FLV, ASF/WMV |
-| Video | H.264, HEVC/H.265, VP8, VP9, AV1, MPEG-2/4, Xvid/DivX, VC-1, Theora, ProRes |
-| Audio | AAC, MP3, FLAC, Opus, Vorbis, AC-3, E-AC-3, **DTS, DTS-HD MA, DTS:X (base)**, **TrueHD / Atmos (base)**, PCM, ALAC, AMR |
-| Subtitles | SRT, ASS/SSA, VTT, PGS, VobSub (embedded; external sidecars auto-loaded next to local files) |
-
-Known gaps vs VLC: RealMedia (RM/RMVB), Indeo/Cinepak and other museum-piece codecs,
-Blu-ray/DVD menus, and WMA depends on the FFmpeg build inside the libmpv AAR.
-DTS-HD MA / TrueHD are software-decoded and downmixed on mobile (no receiver bitstream
-passthrough) — same as VLC on Android.
+- **Jetpack Compose Redesign** matching all three concepts with custom vector icons, centralized `#0D131B / #15171A / #1A2029 / #FF6A13` design tokens, and zero stock system dialogs or popups.
+- **Redesigned Home** — single-row header over a full-width scrolling hero with high-res frame extraction, left/bottom gradients, thin progress bar + time left, Watch Later `+` button, glass Up Next card on tablets, 16:9 edge-to-edge library cards with working `⋯` / long-press bottom sheet, synced top pill tabs + floating bottom nav, expandable search, new-files bell badge, and in-app Settings.
+- **Redesigned Player Overlay** — two-line clean title + original filename, custom bracketed double-triangle transport controls, full-width 4dp seek bar with orange-ring thumb, times below, chapter marks, buffering spinner, playback error banner, and permanent speed pill.
+- **Responsive Drawer / Bottom Sheet** — right-side drawer in landscape (swipe right to close) and bottom sheet in portrait (swipe down to close), sliding in over 250ms with fading scrim, scrollable body, fixed seekable `NOW PLAYING` footer, grouped headings (**Playback**, **Audio and subtitles**, **Screen**), and live in-drawer sub-pages with back navigation:
+  - **Speed** — chips (`0.75x`, `1x`, `1.25x`, `1.5x`, `2x`), fine slider (`0.25x–4.00x`), hold-to-boost selector, Reset button, remember per video/folder.
+  - **Audio** — human-readable language labels with tick, audio delay slider + Reset, volume boost up to 200%, remember per video/folder.
+  - **Subtitles** — human-readable tracks + Off, external file picker (`.srt/.ass/.ssa/.vtt`), subtitle delay + Reset, subtitle style page (size, vertical position, color, ASS styling toggle) + Reset, remember per video/folder.
+  - **Up next** — switch between other files in the folder without leaving the player.
+  - **File info** — resolution, FPS, HDR, video/audio codecs, hardware/software decoder, container, size, bitrate, cache, and dropped frames.
+  - **Sleep timer**, **Aspect ratio** (updates live), **Chapters**, **A-B repeat**, **Frame step**, **Screenshot**, **PiP**.
+- **Horizontal Swipe-to-Seek** — drag left→right forward / right→left back, adjustable full-width sensitivity (default `90s`), live centre preview (`42:18 (+0:35)`), throttled preview seek while dragging + exact seek on release, axis-locked, edge-guarded for Android back gesture, disabled when locked / boosting / two fingers / drawer open.
+- **Direct Open** — CC opens Subtitles, Speaker opens Audio, tapping the speed value opens Speed.
+- **Reliability & Security** — timestamped JSON history store with one-time v1 migration, fixed surface detach/attach resume bug, rounded speed stepping, AudioFocus, MediaSessionCompat, background audio foreground service, MediaStore `ContentObserver`, bundled `cacert.pem` with `tls-verify=yes`, bundled `NotoSans-Regular.ttf` in `assets/fonts/`, and CI builds `assembleRelease`.
 
 ## 📱 Install
 
 1. Download `SmoothPlayer.apk` from the [latest release](../../releases/latest).
-2. Open it on your Android phone (allow "install unknown apps" for your browser/file manager if asked).
-3. Requires **Android 8.0+ (API 26)**, arm64-v8a or armeabi-v7a.
+2. Open it on your Android phone or tablet (allow "install unknown apps" if asked).
+3. Requires **Android 8.0+ (API 26)**, `arm64-v8a` or `armeabi-v7a`.
 
-> **Updating from v1.3.0 or earlier:** uninstall the old app once, then install
-> v1.3.1. Earlier builds were signed with a per-build CI debug key, so Android
-> blocks installing over them ("App not installed"). From v1.3.1 onward every
-> build uses the same dedicated signing key (`keystore.b64` in the repo root,
-> decoded by Gradle; password `smoothplayer`, intentionally public for this
-> personal open-source app), so future updates install over the previous
-> version normally.
+Signed with the same key as v1.3.1 so updates install cleanly over v1.3.1.
 
-To stream from Google Drive: open **File Manager+ → Cloud → Google Drive**, tap a video,
-choose **Open with → Smooth Player**.
+> **Security note (S2):** The repo currently keeps the personal update-continuity keystore (`keystore.b64`) so CI continues building compatible updates automatically. For a hardened release pipeline, generate a private keystore, add it as GitHub Actions secrets (`KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`), remove `keystore.b64`, and do one uninstall/reinstall.
 
-## 🕹 Controls & gestures
+To stream from Google Drive: open **File Manager+ → Cloud → Google Drive**, tap a video, choose **Open with → Smooth Player**.
+
+## 🕹 Controls & Gestures
 
 | Action | How |
 |---|---|
-| Show/hide controls | Single tap |
-| Play/pause, skip ±10s | Centre buttons, or double-tap left/right half |
-| Seek | Drag the seek bar |
-| Change speed | `−` / `+` next to the speed label (always visible with controls), or tap the label for presets |
-| Boost speed | Touch-and-hold on the video; release to restore |
+| Show / hide controls | Single tap |
+| Play / pause, skip | Centre buttons, or double-tap left/right half (cumulative ripple) |
+| Horizontal seek | Swipe left↔right anywhere (outside screen edges); configurable sensitivity |
 | Brightness / volume | Vertical swipe on left / right half |
+| Boost speed | Touch-and-hold on the video; release to restore |
 | Zoom | Pinch |
-| Aspect, tracks, rotate, lock | Bottom bar icons / top-right menu |
-
-## 📸 Screenshots
-
-_Screenshots coming soon — see `docs/screenshots/`._
-
-<!-- Add screenshots here, e.g. ![Player](docs/screenshots/player.png) -->
+| Quick drawer pages | CC → Subtitles, Speaker → Audio, Speed value → Speed, `⋮` → Full menu |
+| Close drawer / sheet | Back (one page at a time), swipe right (landscape) or swipe down (portrait), tap scrim, or `✕` |
 
 ## 🛠 Build from source
 
-Requirements: JDK 17, Android SDK (platform 34, build-tools 34).
+Requirements: JDK 17, Android SDK (**platform 35, build-tools 35.0.0**).
 
 ```bash
 git clone https://github.com/SunkenSam/SmoothPlayer.git
 cd SmoothPlayer
-./gradlew assembleDebug
-# APK: app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease
+# APK: app/build/outputs/apk/release/app-release.apk
 ```
 
-The MPV engine comes from the prebuilt libmpv AAR on Maven Central
-(`dev.jdtech.mpv:libmpv:0.5.1`, upstream
-[jarnedemeulemeester/libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android)) —
-mpv + FFmpeg + libplacebo. No NDK/native build is needed. CI (`.github/workflows/build.yml`)
-builds the APK on every push and publishes it to GitHub Releases on version tags.
+The MPV engine comes from `dev.jdtech.mpv:libmpv:0.5.1` on Maven Central. No NDK build is needed.
 
-Note: the AAR ships no CA bundle, so the app sets MPV's `tls-verify=no` to let https streams
-play. Streams from file managers are usually local http proxies, unaffected either way.
-
-## ⚖️ Licence & credits
+## ⚖️ Licence & Credits
 
 - **Smooth Player** is licensed under the **GNU GPL v3.0** — see [LICENSE](LICENSE).
-- Engine: [MPV](https://mpv.io) (LGPLv2.1+, some builds GPL) via
-  [libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android) (AAR effectively GPL-3.0-or-later
-  because it links FFmpeg and other GPL components; corresponding source is published with each
-  libmpv release). This repository's public source satisfies the copyleft terms for this app.
-- [FFmpeg](https://ffmpeg.org) (LGPL/GPL depending on build options), libplacebo.
-- Player UI inspired by VLC for Android; no VLC code or artwork is used, and "VLC" is a
-  trademark of VideoLAN.
-
-## 🗺 Roadmap / known limitations
-
-- No built-in Google Drive browsing yet — stream via File Manager+ "Open with" for now.
-- No playlist/queue, PiP button, Chromecast, or equalizer yet.
-- Library view is minimal (open file / URL / recents) in v1.
+- Engine: [MPV](https://mpv.io) via [libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android), FFmpeg, libplacebo.
+- Not affiliated with VLC / VideoLAN or MPV.

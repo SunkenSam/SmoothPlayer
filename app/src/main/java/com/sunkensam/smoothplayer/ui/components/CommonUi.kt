@@ -1,0 +1,338 @@
+package com.sunkensam.smoothplayer.ui.components
+
+import android.graphics.Bitmap
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
+import com.sunkensam.smoothplayer.ui.theme.SmoothColors
+
+@Composable
+fun SmoothLogoBadge(size: Dp = 40.dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.28f))
+            .background(SmoothColors.Accent),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = SmoothIcons.Play,
+            contentDescription = "Smooth Player",
+            tint = SmoothColors.TextMain,
+            modifier = Modifier.size(size * 0.56f),
+        )
+    }
+}
+
+@Composable
+fun SmoothToggle(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) SmoothColors.Accent else SmoothColors.GlassFillStrong,
+        animationSpec = tween(180),
+        label = "toggleTrack",
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 22.dp else 2.dp,
+        animationSpec = tween(180),
+        label = "toggleThumb",
+    )
+    Box(
+        modifier = modifier
+            .width(48.dp)
+            .height(28.dp)
+            .clip(CircleShape)
+            .background(trackColor)
+            .border(1.dp, if (checked) SmoothColors.Accent else SmoothColors.GlassBorder, CircleShape)
+            .clickable { onCheckedChange(!checked) },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(SmoothColors.TextMain),
+        )
+    }
+}
+
+/**
+ * Custom Concept 1 seek/value slider: thin 4dp track, optional buffered track
+ * and chapter markers, large crisp white thumb with orange ring.
+ */
+@Composable
+fun SmoothSeekBar(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit = {},
+    modifier: Modifier = Modifier,
+    buffered: Float = 0f,
+    chapterMarks: List<Float> = emptyList(),
+    trackHeight: Dp = 4.dp,
+    thumbRadius: Dp = 8.dp,
+) {
+    var widthPx by remember { mutableStateOf(1f) }
+    var dragging by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val frac = (offset.x / widthPx).coerceIn(0f, 1f)
+                    onValueChange(frac)
+                    onValueChangeFinished()
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        dragging = true
+                        onValueChange((offset.x / widthPx).coerceIn(0f, 1f))
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        onValueChangeFinished()
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        onValueChangeFinished()
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        onValueChange((change.position.x / widthPx).coerceIn(0f, 1f))
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cy = size.height / 2f
+            val h = trackHeight.toPx()
+            val pad = thumbRadius.toPx()
+            val usableW = (size.width - pad * 2f).coerceAtLeast(1f)
+            val corner = CornerRadius(h / 2f, h / 2f)
+
+            // Background track
+            drawRoundRect(
+                color = SmoothColors.TrackBg,
+                topLeft = Offset(pad, cy - h / 2f),
+                size = Size(usableW, h),
+                cornerRadius = corner,
+            )
+            // Buffered bar
+            if (buffered > 0f) {
+                drawRoundRect(
+                    color = SmoothColors.TrackBuffered,
+                    topLeft = Offset(pad, cy - h / 2f),
+                    size = Size(usableW * buffered.coerceIn(0f, 1f), h),
+                    cornerRadius = corner,
+                )
+            }
+            // Active progress bar
+            val clamped = value.coerceIn(0f, 1f)
+            drawRoundRect(
+                color = SmoothColors.Accent,
+                topLeft = Offset(pad, cy - h / 2f),
+                size = Size(usableW * clamped, h),
+                cornerRadius = corner,
+            )
+            // Chapter ticks (F10)
+            chapterMarks.forEach { mark ->
+                val mx = pad + usableW * mark.coerceIn(0f, 1f)
+                drawRect(
+                    color = SmoothColors.TextMain.copy(alpha = 0.85f),
+                    topLeft = Offset(mx - 1.dp.toPx(), cy - h * 0.9f),
+                    size = Size(2.dp.toPx(), h * 1.8f),
+                )
+            }
+            // White thumb with orange ring
+            val tx = pad + usableW * clamped
+            val r = thumbRadius.toPx() * if (dragging) 1.18f else 1f
+            drawCircle(
+                color = SmoothColors.Accent,
+                radius = r,
+                center = Offset(tx, cy),
+            )
+            drawCircle(
+                color = SmoothColors.TextMain,
+                radius = (r - 2.6.dp.toPx()).coerceAtLeast(2f),
+                center = Offset(tx, cy),
+            )
+        }
+    }
+}
+
+@Composable
+fun SmoothChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg = if (selected) SmoothColors.Accent else SmoothColors.GlassFill
+    val border = if (selected) SmoothColors.Accent else SmoothColors.GlassBorder
+    val txt = if (selected) SmoothColors.TextMain else SmoothColors.TextSecondary
+    Box(
+        modifier = modifier
+            .height(38.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .border(1.dp, border, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = txt,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun ThinDivider(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(0.75.dp)
+            .background(SmoothColors.Divider),
+    )
+}
+
+@Composable
+fun BitmapOrPlaceholder(
+    bitmap: Bitmap?,
+    fallbackIcon: ImageVector,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+) {
+    Box(
+        modifier = modifier.background(SmoothColors.CardElevated),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector = fallbackIcon,
+                contentDescription = contentDescription,
+                tint = SmoothColors.Accent.copy(alpha = 0.72f),
+                modifier = Modifier.size(32.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun ResetActionButton(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(SmoothColors.GlassFill)
+            .border(1.dp, SmoothColors.GlassBorder, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = SmoothIcons.Reset,
+            contentDescription = "Reset",
+            tint = SmoothColors.Accent,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = "Reset",
+            color = SmoothColors.Accent,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+fun RoundIconAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    tint: Color = SmoothColors.TextMain,
+    background: Color = Color.Transparent,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(background)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}

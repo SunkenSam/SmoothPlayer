@@ -1,10 +1,17 @@
 <resources>
-    <style name="Theme.SmoothPlayer" parent="Theme.MaterialComponents.NoActionBar">
-        <item name="colorPrimary">#FF7A1A</item>
+    <style name="Theme.SmoothPlayer" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#FF6A13</item>
         <item name="colorPrimaryVariant">#E85D04</item>
-        <item name="colorSecondary">#14B8A6</item>
-        <item name="android:windowBackground">#0B0F14</item>
-        <item name="android:statusBarColor">#0B0F14</item>
-        <item name="android:navigationBarColor">#0B0F14</item>
+        <item name="colorSecondary">#FF6A13</item>
+        <item name="android:windowBackground">#0D131B</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.SmoothPlayer.Player" parent="Theme.SmoothPlayer">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
 </resources>

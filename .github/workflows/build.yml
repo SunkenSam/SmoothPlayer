@@ -24,10 +24,10 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Build release APK
+        run: gradle assembleRelease --stacktrace
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk SmoothPlayer.apk
+        run: cp app/build/outputs/apk/release/app-release.apk SmoothPlayer.apk
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -43,16 +43,23 @@ jobs:
           body: |
             ## Smooth Player ${{ github.ref_name }}
 
-            VLC-style Android player UI on the MPV engine — smooth playback-speed changes,
-            touch-and-hold speed boost, and a speed controller that's always visible with the controls.
+            Major v2.0.0 rebuild in Jetpack Compose — matching all 3 concept mockups, fixing
+            all critical playback/history/drawer bugs, and adding horizontal swipe-to-seek,
+            responsive drawer/bottom sheet sub-pages, per-video/folder memory, external
+            subtitle loading, audio/subtitle delay, sleep timer, Up next queue, File info,
+            PiP, AudioFocus, MediaSession, and HTTPS TLS verification.
 
             ### Install
-            Download `SmoothPlayer.apk` below and open it on your phone (Android 8.0+).
+            Download `SmoothPlayer.apk` below and open it on your phone or tablet (Android 8.0+).
+            Signed with the same key as v1.3.1 so it installs cleanly as an update.
             To stream a Google Drive video, open it in File Manager+ and choose
             **Open with → Smooth Player** — no download needed.
 
             ### Highlights
-            - MPV + FFmpeg codec support: MKV/WebM/AVI, VP9, DTS/DTS-HD MA, TrueHD, Opus, Vorbis
-            - Permanent speed controller + hold-to-boost custom speed
-            - Double-tap seek, swipe brightness/volume, pinch zoom, lock controls
-            - Audio/subtitle track picker, aspect ratio modes, resume playback
+            - **Redesigned Home (Concept 4):** scrolling edge-to-edge hero with high-res frame, Watch Later `+`, Up Next glass card on tablets, 16:9 edge-to-edge library cards with working `⋯` / long-press bottom sheet, synced top pill tabs + floating bottom nav pill, expandable search, bell (new files), and in-app Settings.
+            - **Redesigned Player Overlay (Concept 1):** vector icons throughout, two-line clean title + filename, custom bracketed double-triangle transport controls, 4dp orange seek bar with orange-ring thumb & chapter marks, 10,000-step seek precision, permanent speed pill, 180ms fades, buffering spinner, and error banner.
+            - **Responsive Drawer / Bottom Sheet (Concept 2):** `#15171A` side drawer in landscape (40% width, 320–420dp, slides in 250ms, swipe right to close) and bottom sheet in portrait (swipe down to close); grouped headings (`Playback`, `Audio and subtitles`, `Screen`); scrollable body; fixed seekable footer; Back returns one page then closes; live adjustments keep the drawer open.
+            - **In-drawer Sub-pages:** Speed (chips `0.75 / 1 / 1.25 / 1.5 / 2` + fine slider + Reset), Audio (tracks with language & tick, delay + Reset, volume boost up to 200%), Subtitles (tracks + Off, load external file, delay + Reset, style page + Reset), Aspect ratio, Sleep timer, Up next folder queue, File info (resolution, codec, decoder, size, fps, HDR, cache, dropped frames), and Chapters.
+            - **Horizontal Swipe-to-Seek:** left→right forward / right→left back, adjustable sensitivity (default 90s full width), centre preview `42:18 (+0:35)`, throttled keyframe preview seeking while dragging + exact seek on release, axis-locked, edge-guarded, disabled when locked / boosting / 2+ fingers / drawer open.
+            - **Direct Triggers & Memory:** CC opens Subtitles, Speaker opens Audio, tapping speed value opens Speed; remember speed/audio/subtitles per video or per folder.
+            - **Playback & Security:** JSON timestamped history store with v1 migration, fixed surface attach/detach resume bug, AudioFocus, MediaSessionCompat, background audio foreground service, PiP, `cacert.pem` TLS verification enabled, `NotoSans-Regular.ttf` moved to assets, release APK build.
