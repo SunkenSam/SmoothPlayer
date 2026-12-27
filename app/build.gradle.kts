@@ -27,5 +27,5 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     // Prebuilt libmpv (mpv + FFmpeg + libplacebo) AAR from Maven Central.
     // Package dev.jdtech.mpv, GPL-3.0-or-later as distributed. See README licence section.
-    implementation("io.github.midasvo:libmpv:1.1.0")
+    implementation("dev.jdtech.mpv:libmpv:0.5.1")
 }
