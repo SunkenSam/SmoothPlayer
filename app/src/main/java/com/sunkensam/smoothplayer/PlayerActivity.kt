@@ -32,7 +32,7 @@ import kotlin.math.pow
  */
 class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.EventObserver {
 
-    private var mpv: MPVLib? = null
+    private var mpvReady = false
     private var pfd: ParcelFileDescriptor? = null
     private var uri: Uri? = null
     private var titleText = "Smooth Player"
@@ -110,7 +110,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
             b.getString("Cookie")?.let { found += "Cookie: $it" }
         }
         headers = if (found.isEmpty()) null else found.joinToString(",")
-        if (u != null) rememberRecent(u, titleText)
+        u?.let { rememberRecent(it, titleText) }
     }
 
     private fun displayName(u: Uri?): String? {
@@ -132,41 +132,42 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
 
     // ---------- MPV ----------
     private fun initMpv() {
-        val m = MPVLib.create(this) ?: run { toast("Could not create MPV engine"); finish(); return }
-        mpv = m
-        m.setOptionString("vo", "gpu")
-        m.setOptionString("gpu-context", "android")
-        m.setOptionString("hwdec", "mediacodec-copy")
-        m.setOptionString("ao", "audiotrack")
-        m.setOptionString("cache", "yes")
-        m.setOptionString("demuxer-max-bytes", "64MiB")
-        m.setOptionString("demuxer-max-back-bytes", "32MiB")
-        m.setOptionString("sub-auto", "fuzzy")
-        m.setOptionString("ytdl", "no")
+        // Upstream dev.jdtech.mpv:libmpv:0.5.1 is a static/singleton API.
+        MPVLib.create(this)
+        mpvReady = true
+        MPVLib.setOptionString("vo", "gpu")
+        MPVLib.setOptionString("gpu-context", "android")
+        MPVLib.setOptionString("hwdec", "mediacodec-copy")
+        MPVLib.setOptionString("ao", "audiotrack")
+        MPVLib.setOptionString("cache", "yes")
+        MPVLib.setOptionString("demuxer-max-bytes", "64MiB")
+        MPVLib.setOptionString("demuxer-max-back-bytes", "32MiB")
+        MPVLib.setOptionString("sub-auto", "fuzzy")
+        MPVLib.setOptionString("ytdl", "no")
         // Prebuilt AAR ships no CA bundle; without this https streams fail TLS verify.
-        m.setOptionString("tls-verify", "no")
-        headers?.let { m.setOptionString("http-header-fields", it) }
-        m.init()
-        m.addObserver(this)
-        m.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
-        m.observeProperty("speed", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+        MPVLib.setOptionString("tls-verify", "no")
+        headers?.let { MPVLib.setOptionString("http-header-fields", it) }
+        MPVLib.init()
+        MPVLib.addObserver(this)
+        MPVLib.observeProperty("pause", MPVLib.MPV_FORMAT_FLAG)
+        MPVLib.observeProperty("speed", MPVLib.MPV_FORMAT_DOUBLE)
         surfaceView.holder.addCallback(this)
         if (surfaceView.holder.surface?.isValid == true) attachAndLoad()
     }
 
     private fun attachAndLoad() {
-        val m = mpv ?: return
+        if (!mpvReady) return
         val surface = surfaceView.holder.surface ?: return
         if (!surface.isValid) return
-        m.attachSurface(surface)
-        m.setOptionString("force-window", "yes")
+        MPVLib.attachSurface(surface)
+        MPVLib.setOptionString("force-window", "yes")
         loadCurrent()
     }
 
     private fun loadCurrent() {
-        val m = mpv ?: return
+        if (!mpvReady) return
         val u = uri ?: run { toast("No file or stream given"); return }
-        headers?.let { m.setOptionString("http-header-fields", it) }
+        headers?.let { MPVLib.setOptionString("http-header-fields", it) }
         val target: String = when (u.scheme) {
             "content" -> {
                 // MPV cannot open Android content:// URIs directly; hand it the granted fd.
@@ -182,19 +183,25 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
             "file" -> u.path ?: u.toString()
             else -> u.toString() // http/https/ftp stream URL, played without downloading
         }
-        m.command(arrayOf("loadfile", target))
+        MPVLib.command(arrayOf("loadfile", target))
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) { attachAndLoad() }
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        mpv?.setPropertyString("android-surface-size", "${width}x$height")
+        MPVLib.setPropertyString("android-surface-size", "${width}x$height")
     }
-    override fun surfaceDestroyed(holder: SurfaceHolder) { mpv?.detachSurface() }
+    override fun surfaceDestroyed(holder: SurfaceHolder) { MPVLib.detachSurface() }
 
     // MPV events arrive on MPV's event thread
-    override fun event(eventId: Int) {}
-    override fun eventEndFile(reason: Int, error: Int) {
-        runOnUiThread { if (reason == 0) { toast("Playback finished"); setControlsVisible(true) } }
+    override fun event(eventId: Int) {
+        // Upstream 0.5.1 has no eventEndFile(reason,error); END_FILE + eof-reached is the equivalent.
+        if (eventId == MPVLib.MPV_EVENT_END_FILE) {
+            runOnUiThread {
+                if (MPVLib.getPropertyBoolean("eof-reached") == true) {
+                    toast("Playback finished"); setControlsVisible(true)
+                }
+            }
+        }
     }
     override fun eventProperty(property: String) {}
     override fun eventProperty(property: String, value: Long) {}
@@ -262,15 +269,15 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
                     if (fromUser) {
-                        val dur = mpv?.getPropertyDouble("duration") ?: 0.0
+                        val dur = MPVLib.getPropertyDouble("duration") ?: 0.0
                         timeView.text = "${fmtTime(dur * progress / 1000.0)} / ${fmtTime(dur)}"
                     }
                 }
                 override fun onStartTrackingTouch(sb: SeekBar) { seeking = true; handler.removeCallbacks(hideRunnable) }
                 override fun onStopTrackingTouch(sb: SeekBar) {
                     seeking = false
-                    val dur = mpv?.getPropertyDouble("duration") ?: 0.0
-                    if (dur > 0) mpv?.command(arrayOf("seek", (dur * sb.progress / 1000.0).toString(), "absolute"))
+                    val dur = MPVLib.getPropertyDouble("duration") ?: 0.0
+                    if (dur > 0) MPVLib.command(arrayOf("seek", (dur * sb.progress / 1000.0).toString(), "absolute"))
                     scheduleHide()
                 }
             })
@@ -348,17 +355,17 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
 
     // ---------- playback controls ----------
     private fun togglePause() {
-        val paused = mpv?.getPropertyBoolean("pause") ?: false
-        mpv?.setPropertyBoolean("pause", !paused)
+        val paused = MPVLib.getPropertyBoolean("pause") ?: false
+        MPVLib.setPropertyBoolean("pause", !paused)
         updateUi()
     }
     private fun seekBy(sec: Double) {
-        mpv?.command(arrayOf("seek", sec.toString(), "relative"))
+        MPVLib.command(arrayOf("seek", sec.toString(), "relative"))
         hud(if (sec > 0) "+${sec.toInt()}s" else "${sec.toInt()}s")
     }
     private fun setSpeed(v: Double) {
         speed = (v * 100).toInt() / 100.0
-        mpv?.setPropertyDouble("speed", speed)
+        MPVLib.setPropertyDouble("speed", speed)
         speedView.text = fmtSpeed(speed)
         hud(fmtSpeed(speed))
     }
@@ -371,11 +378,11 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
     }
 
     private fun updateUi() {
-        val m = mpv ?: return
+        if (!mpvReady) return
         try {
-            val pos = m.getPropertyDouble("time-pos") ?: 0.0
-            val dur = m.getPropertyDouble("duration") ?: 0.0
-            val paused = m.getPropertyBoolean("pause") ?: false
+            val pos = MPVLib.getPropertyDouble("time-pos") ?: 0.0
+            val dur = MPVLib.getPropertyDouble("duration") ?: 0.0
+            val paused = MPVLib.getPropertyBoolean("pause") ?: false
             playBtn.text = if (paused) "▶" else "⏸"
             if (!seeking) {
                 if (dur > 0) seekBar.progress = (pos / dur * 1000).toInt()
@@ -386,7 +393,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
                 val saved = getSharedPreferences("smooth", MODE_PRIVATE)
                     .getFloat("pos:${uri.hashCode()}", 0f).toDouble()
                 if (saved > 10 && saved < dur - 10) {
-                    m.command(arrayOf("seek", saved.toString(), "absolute"))
+                    MPVLib.command(arrayOf("seek", saved.toString(), "absolute"))
                     hud("Resumed at ${fmtTime(saved)}")
                 }
             }
@@ -428,17 +435,17 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
     }
 
     private fun showTrackPicker(type: String) {
-        val m = mpv ?: return
-        val count = m.getPropertyLong("track-list/count")?.toInt() ?: 0
-        data class Track(val id: Long, val label: String, val selected: Boolean)
+        if (!mpvReady) return
+        val count = MPVLib.getPropertyInt("track-list/count") ?: 0
+        data class Track(val id: Int, val label: String, val selected: Boolean)
         val tracks = mutableListOf<Track>()
         for (i in 0 until count) {
-            if (m.getPropertyString("track-list/$i/type") != type) continue
-            val id = m.getPropertyLong("track-list/$i/id") ?: continue
-            val title = m.getPropertyString("track-list/$i/title")
-            val lang = m.getPropertyString("track-list/$i/lang")
-            val codec = m.getPropertyString("track-list/$i/codec")
-            val selected = m.getPropertyBoolean("track-list/$i/selected") ?: false
+            if (MPVLib.getPropertyString("track-list/$i/type") != type) continue
+            val id = MPVLib.getPropertyInt("track-list/$i/id") ?: continue
+            val title = MPVLib.getPropertyString("track-list/$i/title")
+            val lang = MPVLib.getPropertyString("track-list/$i/lang")
+            val codec = MPVLib.getPropertyString("track-list/$i/codec")
+            val selected = MPVLib.getPropertyBoolean("track-list/$i/selected") ?: false
             val label = listOfNotNull(title, lang, codec).joinToString(" • ")
                 .ifEmpty { "${if (type == "audio") "Audio" else "Subtitle"} $id" } + if (selected) "  ✓" else ""
             tracks += Track(id, label, selected)
@@ -448,10 +455,10 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
         AlertDialog.Builder(this)
             .setTitle(if (type == "audio") "Audio track" else "Subtitles")
             .setItems(labels.toTypedArray()) { _, which ->
-                if (type == "sub" && which == 0) m.setPropertyString("sid", "no")
+                if (type == "sub" && which == 0) MPVLib.setPropertyString("sid", "no")
                 else {
                     val track = tracks[if (type == "sub") which - 1 else which]
-                    m.setPropertyInt(if (type == "audio") "aid" else "sid", track.id.toInt())
+                    MPVLib.setPropertyInt(if (type == "audio") "aid" else "sid", track.id)
                 }
             }.show()
     }
@@ -459,17 +466,17 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
     private fun cycleAspect() {
         val names = listOf("Fit", "Fill (crop)", "Stretch", "16:9", "4:3")
         aspectIndex = (aspectIndex + 1) % names.size
-        val m = mpv ?: return
+        if (!mpvReady) return
         when (aspectIndex) {
-            0 -> { m.setPropertyDouble("panscan", 0.0); m.setPropertyString("video-aspect-override", "-1") }
-            1 -> { m.setPropertyDouble("panscan", 1.0); m.setPropertyString("video-aspect-override", "-1") }
+            0 -> { MPVLib.setPropertyDouble("panscan", 0.0); MPVLib.setPropertyString("video-aspect-override", "-1") }
+            1 -> { MPVLib.setPropertyDouble("panscan", 1.0); MPVLib.setPropertyString("video-aspect-override", "-1") }
             2 -> {
-                m.setPropertyDouble("panscan", 0.0)
+                MPVLib.setPropertyDouble("panscan", 0.0)
                 val w = surfaceView.width.coerceAtLeast(1); val h = surfaceView.height.coerceAtLeast(1)
-                m.setPropertyString("video-aspect-override", (w.toDouble() / h).toString())
+                MPVLib.setPropertyString("video-aspect-override", (w.toDouble() / h).toString())
             }
-            3 -> { m.setPropertyDouble("panscan", 0.0); m.setPropertyString("video-aspect-override", "16:9") }
-            4 -> { m.setPropertyDouble("panscan", 0.0); m.setPropertyString("video-aspect-override", "4:3") }
+            3 -> { MPVLib.setPropertyDouble("panscan", 0.0); MPVLib.setPropertyString("video-aspect-override", "16:9") }
+            4 -> { MPVLib.setPropertyDouble("panscan", 0.0); MPVLib.setPropertyString("video-aspect-override", "4:3") }
         }
         hud("Aspect: ${names[aspectIndex]}")
     }
@@ -489,7 +496,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
         val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 zoom = (zoom * detector.scaleFactor).coerceIn(0.5, 4.0)
-                mpv?.setPropertyDouble("video-zoom", log2(zoom))
+                MPVLib.setPropertyDouble("video-zoom", log2(zoom))
                 hud("Zoom ${String.format(Locale.US, "%.2fx", zoom)}")
                 return true
             }
@@ -558,17 +565,17 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
     override fun onPause() {
         super.onPause()
         try {
-            val pos = mpv?.getPropertyDouble("time-pos") ?: 0.0
+            val pos = MPVLib.getPropertyDouble("time-pos") ?: 0.0
             if (pos > 0) getSharedPreferences("smooth", MODE_PRIVATE).edit()
                 .putFloat("pos:${uri.hashCode()}", pos.toFloat()).apply()
-            if (!isInPictureInPictureMode) mpv?.setPropertyBoolean("pause", true)
+            if (!isInPictureInPictureMode) MPVLib.setPropertyBoolean("pause", true)
         } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        try { mpv?.removeObserver(this); mpv?.destroy() } catch (_: Exception) {}
-        mpv = null
+        try { MPVLib.removeObserver(this); MPVLib.destroy() } catch (_: Exception) {}
+        mpvReady = false
         try { pfd?.close() } catch (_: Exception) {}
         super.onDestroy()
     }

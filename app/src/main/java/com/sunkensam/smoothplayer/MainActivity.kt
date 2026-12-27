@@ -39,7 +39,7 @@ class MainActivity : AppCompatActivity() {
         col.addView(spacer(20))
         col.addView(button("About & licences") {
             AlertDialog.Builder(this).setTitle("Smooth Player")
-                .setMessage("Personal open-source player.\n\nEngine: libmpv / MPV with FFmpeg (prebuilt AAR io.github.midasvo:libmpv, package dev.jdtech.mpv).\n\nMPV is LGPLv2.1+ (some builds GPL), FFmpeg is LGPL/GPL depending on build options; the distributed libmpv AAR is effectively GPL-3.0-or-later. This app's source is public to satisfy those terms.\n\nNot affiliated with VLC / VideoLAN or MPV.")
+                .setMessage("Personal open-source player.\n\nEngine: libmpv / MPV with FFmpeg (prebuilt AAR dev.jdtech.mpv:libmpv:0.5.1).\n\nMPV is LGPLv2.1+ (some builds GPL), FFmpeg is LGPL/GPL depending on build options; the distributed libmpv AAR is effectively GPL-3.0-or-later. This app's source is public to satisfy those terms.\n\nNot affiliated with VLC / VideoLAN or MPV.")
                 .setPositiveButton("OK", null).show()
         })
         setContentView(root)

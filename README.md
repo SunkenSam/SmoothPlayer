@@ -88,8 +88,9 @@ cd SmoothPlayer
 ```
 
 The MPV engine comes from the prebuilt libmpv AAR on Maven Central
-(`io.github.midasvo:libmpv`, Kotlin package `dev.jdtech.mpv`) — mpv + FFmpeg + libplacebo
-built for every Android ABI. No NDK/native build is needed. CI (`.github/workflows/build.yml`)
+(`dev.jdtech.mpv:libmpv:0.5.1`, upstream
+[jarnedemeulemeester/libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android)) —
+mpv + FFmpeg + libplacebo. No NDK/native build is needed. CI (`.github/workflows/build.yml`)
 builds the APK on every push and publishes it to GitHub Releases on version tags.
 
 Note: the AAR ships no CA bundle, so the app sets MPV's `tls-verify=no` to let https streams
@@ -99,7 +100,7 @@ play. Streams from file managers are usually local http proxies, unaffected eith
 
 - **Smooth Player** is licensed under the **GNU GPL v3.0** — see [LICENSE](LICENSE).
 - Engine: [MPV](https://mpv.io) (LGPLv2.1+, some builds GPL) via
-  [libmpv-android](https://github.com/midasvo/libmpv-android) (AAR effectively GPL-3.0-or-later
+  [libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android) (AAR effectively GPL-3.0-or-later
   because it links FFmpeg and other GPL components; corresponding source is published with each
   libmpv release). This repository's public source satisfies the copyleft terms for this app.
 - [FFmpeg](https://ffmpeg.org) (LGPL/GPL depending on build options), libplacebo.
