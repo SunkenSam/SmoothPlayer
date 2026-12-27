@@ -105,22 +105,28 @@ class MainActivity : AppCompatActivity() {
             setPadding(side, dp(28), side, dp(8))
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(text("▶  Smooth Player", 28f, Color.WHITE, true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        header.addView(TextView(this).apply {
+            text="▶"; textSize=20f; setTextColor(Color.WHITE); gravity=Gravity.CENTER
+            background=GradientDrawable().apply{setColor(Color.parseColor("#FF7A1A"));cornerRadius=dp(12).toFloat()}
+            layoutParams=LinearLayout.LayoutParams(dp(44),dp(44)).apply{setMargins(0,0,dp(12),0)}
         })
+        val titleCol=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;layoutParams=LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f)}
+        titleCol.addView(text("Smooth Player",24f,Color.WHITE,true))
+        titleCol.addView(text("MPV Engine",12f,Color.parseColor("#9FB3C8")))
+        header.addView(titleCol)
         header.addView(iconButton("⟳") { if (hasPermission()) rescan() else requestPermission() })
         header.addView(iconButton("⋮") { showMenu(it) })
         root.addView(header)
-        root.addView(text("Library  •  VLC-style UI  •  MPV engine", 13f, Color.parseColor("#9FB3C8")))
+        
 
         val searchRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(12), 0, dp(4))
         }
         val search = EditText(this).apply {
-            hint = "Search library…"; setTextColor(Color.WHITE)
+            hint = "⌕  Search videos, folders…"; setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#64748B")); textSize = 15f
-            background = GradientDrawable().apply { setColor(Color.argb(220, 22, 32, 43)); cornerRadius = dp(14).toFloat() }
+            background = GradientDrawable().apply { setColor(Color.argb(220, 22, 32, 43)); cornerRadius = dp(28).toFloat() }
             setPadding(dp(16), dp(12), dp(16), dp(12))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             addTextChangedListener(object : TextWatcher {
@@ -135,14 +141,11 @@ class MainActivity : AppCompatActivity() {
 
         // Continue watching hero row (Home concept 4)
         heroSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
-        heroSection.addView(text("Continue watching", 17f, Color.WHITE, true))
-        val heroScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        heroRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(10)) }
-        heroScroll.addView(heroRow)
-        heroSection.addView(heroScroll)
+        heroRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, dp(6)) }
+        heroSection.addView(heroRow)
         root.addView(heroSection)
 
-        val tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, dp(4)) }
+        val tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(4), dp(4), dp(4)); background=GradientDrawable().apply{setColor(Color.argb(200,16,24,34));cornerRadius=dp(28).toFloat()} }
         tabButtons = Tab.values().associateWith { t ->
             Button(this).apply {
                 text = when (t) { Tab.VIDEOS -> "Videos"; Tab.AUDIO -> "Audio"; Tab.FOLDERS -> "Folders"; Tab.RECENT -> "Recent" }
@@ -155,6 +158,10 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(tabsRow)
 
+        val sectionRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(2),dp(12),dp(2),0)}
+        sectionRow.addView(text("Your Library",19f,Color.WHITE,true).apply{layoutParams=LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f)})
+        sectionRow.addView(text("See all  ›",13f,Color.parseColor("#FF7A1A"),true))
+        root.addView(sectionRow)
         statusView = text("", 13f, Color.parseColor("#9FB3C8"))
         root.addView(statusView)
 
@@ -162,7 +169,7 @@ class MainActivity : AppCompatActivity() {
         listView = GridView(this).apply {
             setBackgroundColor(bg)
             val widthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
-            numColumns = when { widthDp >= 1100 -> 3; widthDp >= 650 -> 2; else -> 1 }
+            numColumns = when { widthDp >= 1100 -> 4; widthDp >= 650 -> 3; else -> 2 }
             horizontalSpacing = dp(12); verticalSpacing = dp(12)
             stretchMode = GridView.STRETCH_COLUMN_WIDTH
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -173,6 +180,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         root.addView(listView)
+        val bottomNav=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER;setPadding(dp(6),dp(6),dp(6),dp(6));background=GradientDrawable().apply{setColor(Color.argb(235,16,24,34));cornerRadius=dp(28).toFloat()}}
+        for((label,t) in listOf("⌂ Home" to Tab.VIDEOS,"▷ Videos" to Tab.VIDEOS,"♪ Audio" to Tab.AUDIO,"▦ Folders" to Tab.FOLDERS,"◷ Recent" to Tab.RECENT)){
+            bottomNav.addView(TextView(this).apply{text=label;textSize=13f;gravity=Gravity.CENTER;setTextColor(Color.parseColor("#C7D2DE"));setPadding(dp(14),dp(10),dp(14),dp(10));setOnClickListener{tab=t;folderFilter=null;paintTabs();refreshRows()}})
+        }
+        root.addView(bottomNav)
         setContentView(root)
         paintTabs()
     }
@@ -181,7 +193,7 @@ class MainActivity : AppCompatActivity() {
         for ((t, b) in tabButtons) {
             val selected = t == tab
             b.background = GradientDrawable().apply {
-                setColor(Color.parseColor(if (selected) "#FF7A1A" else "#16202B")); cornerRadius = dp(12).toFloat()
+                setColor(if (selected) Color.parseColor("#FF7A1A") else Color.TRANSPARENT); cornerRadius = dp(24).toFloat()
             }
             b.setTextColor(if (selected) Color.WHITE else Color.parseColor("#9FB3C8"))
         }
@@ -299,6 +311,9 @@ class MainActivity : AppCompatActivity() {
                 val rawFolder = if (iFolder >= 0) c.getString(iFolder) ?: "" else ""
                 val folder = if (modern) rawFolder.trim('/')
                     else rawFolder.substringBeforeLast('/').substringAfterLast('/')
+                // Exclude WhatsApp media like VLC (WhatsApp Video/Audio, .Statuses, etc.)
+                val pathHint = (rawFolder + "/" + (c.getString(iName) ?: "")).lowercase()
+                if (pathHint.contains("whatsapp") || pathHint.contains(".statuses")) continue
                 out += MediaItem(
                     id = id,
                     title = c.getString(iName) ?: "Untitled",
@@ -369,26 +384,78 @@ class MainActivity : AppCompatActivity() {
         heroSection.visibility = if (show) View.VISIBLE else View.GONE
         if (!show) return
         heroRow.removeAllViews()
-        for (entry in recents.take(8)) {
-            val parts = entry.split("\n", limit = 2)
-            val uri = parts.getOrNull(1) ?: continue
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = GradientDrawable().apply {
-                    setColor(Color.argb(225, 24, 34, 48)); cornerRadius = dp(16).toFloat()
-                }
-                setPadding(dp(14), dp(14), dp(14), dp(14))
-                layoutParams = LinearLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT)
-                    .apply { setMargins(0, 0, dp(12), 0) }
-                setOnClickListener { play(Uri.parse(uri), parts[0]) }
-            }
-            card.addView(text("▶", 22f, Color.parseColor("#FF7A1A"), true))
-            card.addView(text(parts[0], 15f, Color.WHITE, true).apply { maxLines = 2 })
-            val saved = prefs.getFloat("pos:${Uri.parse(uri).hashCode()}", 0f)
-            card.addView(text(if (saved > 10) "Resume at ${fmtDuration((saved * 1000).toLong())}" else "Recently played",
-                12f, Color.parseColor("#9FB3C8")))
-            heroRow.addView(card)
+        val entry = recents.first(); val parts = entry.split("\n", limit = 2)
+        val uri = parts.getOrNull(1) ?: return
+        val match = (videos + audios).firstOrNull { it.uri.toString() == uri || it.title == parts[0] }
+        val saved = prefs.getFloat("pos:${Uri.parse(uri).hashCode()}", 0f)
+        val durMs = match?.durationMs ?: 0L
+        val hero = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280))
+            background = GradientDrawable().apply { setColor(Color.parseColor("#16283C")); cornerRadius = dp(22).toFloat() }
+            clipToOutline = true
+            setOnClickListener { play(Uri.parse(uri), parts[0]) }
         }
+        val backdrop = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(-1, -1) }
+        hero.addView(backdrop)
+        match?.let { loadThumb(it, backdrop) }
+        hero.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.argb(235, 5, 12, 22), Color.argb(90, 5, 12, 22), Color.TRANSPARENT))
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
+        })
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
+            setPadding(dp(28), dp(24), dp(28), dp(22))
+            layoutParams = FrameLayout.LayoutParams(-1, -1) }
+        col.addView(text("CONTINUE WATCHING", 12f, Color.parseColor("#FF7A1A"), true))
+        col.addView(text(parts[0].substringBeforeLast('.').replace('.', ' '), 30f, Color.WHITE, true).apply { maxLines = 2 })
+        col.addView(text("Resume where you left off", 14f, Color.parseColor("#C7D2DE")))
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(14), 0, dp(10)) }
+        btnRow.addView(TextView(this).apply {
+            text = "▶  Resume"; textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setTypeface(typeface, Typeface.BOLD); setPadding(dp(22), dp(11), dp(22), dp(11))
+            background = GradientDrawable().apply { setColor(Color.parseColor("#FF7A1A")); cornerRadius = dp(26).toFloat() }
+        })
+        btnRow.addView(TextView(this).apply {
+            text = "+"; textSize = 18f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(Color.argb(160, 30, 42, 56)); cornerRadius = dp(24).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { setMargins(dp(12), 0, 0, 0) }
+        })
+        col.addView(btnRow)
+        val meta = listOf(fmtDuration(durMs), match?.let { fmtSize(it.sizeBytes) } ?: "",
+            match?.folder?.substringAfterLast('/') ?: "").filter { it.isNotEmpty() }.joinToString("  •  ")
+        col.addView(text(meta, 13f, Color.parseColor("#E2E8F0")))
+        val prog = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000; progress = if (durMs > 0) (saved * 1000 / (durMs / 1000f) * 1000).toInt().coerceIn(0, 1000) else 0
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#FF7A1A"))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(120, 255, 255, 255))
+            layoutParams = LinearLayout.LayoutParams(dp(520), dp(8)).apply { setMargins(0, dp(8), 0, dp(4)) }
+        }
+        col.addView(prog)
+        if (saved > 10) col.addView(text("Resume at ${fmtDuration((saved * 1000).toLong())}", 12f, Color.parseColor("#C7D2DE")))
+        hero.addView(col)
+        // Up Next card
+        recents.getOrNull(1)?.let { next ->
+            val np = next.split("\n", limit = 2); val nuri = np.getOrNull(1)
+            if (nuri != null) {
+                val up = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), dp(10), dp(12), dp(12))
+                    background = GradientDrawable().apply { setColor(Color.argb(205, 13, 22, 34)); cornerRadius = dp(16).toFloat() }
+                    layoutParams = FrameLayout.LayoutParams(dp(250), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL)
+                        .apply { setMargins(0, 0, dp(22), 0) }
+                    setOnClickListener { play(Uri.parse(nuri), np[0]) } }
+                up.addView(text("Up Next", 12f, Color.parseColor("#C7D2DE"), true))
+                val upThumb = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(110))
+                    background = GradientDrawable().apply { setColor(Color.parseColor("#1C2836")); cornerRadius = dp(12).toFloat() }
+                    clipToOutline = true }
+                up.addView(upThumb)
+                (videos + audios).firstOrNull { it.uri.toString() == nuri || it.title == np[0] }?.let { loadThumb(it, upThumb) }
+                up.addView(text(np[0], 13f, Color.WHITE, true).apply { maxLines = 2 })
+                hero.addView(up)
+            }
+        }
+        heroRow.addView(hero)
     }
 
     private fun recentRows(): List<Row> {
@@ -426,13 +493,13 @@ class MainActivity : AppCompatActivity() {
                 view = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     background = GradientDrawable().apply {
-                        setColor(Color.argb(225, 18, 26, 36)); cornerRadius = dp(16).toFloat()
+                        setColor(Color.argb(235, 17, 25, 36)); cornerRadius = dp(16).toFloat()
                     }
-                    setPadding(dp(10), dp(10), dp(10), dp(12))
+                    setPadding(dp(8), dp(8), dp(8), dp(10))
+                    layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 }
                 val frame = FrameLayout(this@MainActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(150))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(118))
                     background = GradientDrawable().apply {
                         setColor(Color.parseColor("#1C2836")); cornerRadius = dp(12).toFloat()
                     }
@@ -440,28 +507,37 @@ class MainActivity : AppCompatActivity() {
                 }
                 val thumb = ImageView(this@MainActivity).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    layoutParams = FrameLayout.LayoutParams(-1, -1)
                 }
                 val placeholder = TextView(this@MainActivity).apply {
-                    textSize = 22f; gravity = Gravity.CENTER
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    textSize = 26f; gravity = Gravity.CENTER
+                    layoutParams = FrameLayout.LayoutParams(-1, -1)
                 }
-                frame.addView(placeholder); frame.addView(thumb)
-                val texts = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL; setPadding(dp(2), dp(10), dp(2), 0)
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                val badge = TextView(this@MainActivity).apply {
+                    textSize = 11f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                    setPadding(dp(7), dp(2), dp(7), dp(2))
+                    background = GradientDrawable().apply { setColor(Color.argb(190, 0, 0, 0)); cornerRadius = dp(6).toFloat() }
+                    layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.BOTTOM)
+                        .apply { setMargins(0, 0, dp(6), dp(6)) }
+                }
+                frame.addView(placeholder); frame.addView(thumb); frame.addView(badge)
+                val titleRow = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP
+                    setPadding(dp(2), dp(9), dp(2), 0)
                 }
                 val title = TextView(this@MainActivity).apply {
-                    textSize = 15f; setTextColor(Color.WHITE); maxLines = 2
+                    textSize = 14f; setTextColor(Color.WHITE); maxLines = 2; minHeight = dp(38)
+                    setTypeface(typeface, Typeface.BOLD)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 }
+                val dots = TextView(this@MainActivity).apply { text = "⋯"; textSize = 16f; setTextColor(Color.parseColor("#9FB3C8")) }
+                titleRow.addView(title); titleRow.addView(dots)
                 val sub = TextView(this@MainActivity).apply {
                     textSize = 12f; setTextColor(Color.parseColor("#9FB3C8")); maxLines = 1
+                    setPadding(dp(2), dp(2), dp(2), 0)
                 }
-                texts.addView(title); texts.addView(sub)
-                view.addView(frame); view.addView(texts)
-                holder = ViewHolder(thumb, placeholder, title, sub)
+                view.addView(frame); view.addView(titleRow); view.addView(sub)
+                holder = ViewHolder(thumb, placeholder, title, sub, badge)
                 view.tag = holder
             } else {
                 view = convertView as LinearLayout
@@ -469,22 +545,20 @@ class MainActivity : AppCompatActivity() {
             }
             holder.title.text = row.title
             holder.sub.text = row.subtitle
+            holder.badge.text = row.item?.let { fmtDuration(it.durationMs) } ?: ""
+            holder.badge.visibility = if (holder.badge.text.isEmpty()) View.GONE else View.VISIBLE
             holder.placeholder.text = when {
-                row.folder != null -> "▦"
-                row.item?.isVideo == true -> "▶"
-                row.item != null -> "♪"
-                else -> "▶"
+                row.folder != null -> "▦"; row.item?.isVideo == true -> "▶"; row.item != null -> "♪"; else -> "▶"
             }
             holder.placeholder.setTextColor(Color.parseColor("#FFB37A"))
-            holder.thumb.setImageBitmap(null)
-            holder.thumb.tag = null
+            holder.thumb.setImageBitmap(null); holder.thumb.tag = null
             row.item?.let { loadThumb(it, holder.thumb) }
             return view
         }
     }
 
     private class ViewHolder(val thumb: ImageView, val placeholder: TextView,
-                             val title: TextView, val sub: TextView)
+                             val title: TextView, val sub: TextView, val badge: TextView)
 
     private fun loadThumb(item: MediaItem, into: ImageView) {
         val key = item.uri.toString()

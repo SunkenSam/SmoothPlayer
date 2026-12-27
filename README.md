@@ -25,8 +25,9 @@ of VLC's codec support.
 - **Lock controls** — lock button hides everything except a small unlock button.
 - **Aspect ratio** — Fit / Fill (crop) / Stretch / 16:9 / 4:3.
 - **Audio & subtitle track picker** — embedded tracks with language/codec labels, subtitles can be turned off.
-  Subtitle rendering uses Android system fonts (`/system/fonts`) with visibility forced on,
-  so text subtitles actually draw (v1.2.0 fix).
+  Subtitle rendering bundles Noto Sans (extracted at runtime with a fontconfig config,
+  `blend-subtitles`, forced ASS style override, boolean `sub-visibility`, verified `sid`),
+  so text subtitles actually draw (v1.3.0 deep fix; v1.2.0 system-font attempt was insufficient).
 - **Resume playback** — remembers where you stopped, per file/stream.
 - **Open with / streaming from other apps** — Smooth Player registers for `video/*`, `audio/*`
   and http/https/content/file streams, so it appears in other apps' "Open with" list.
@@ -36,9 +37,13 @@ of VLC's codec support.
   **Videos / Audio / Folders** tabs with thumbnails, search, sort by name / date / size /
   duration, rescan button, folder grouping, and long-press Play / Details. Recent items,
   Open file and Open stream URL stay in the menu / Recent tab.
-- **Tablet-polished UI (v1.2.0)** — Continue watching hero row over a glassy dark library,
-  multi-column card grid on large screens (tuned for Galaxy Tab S9 FE+), refined smaller
-  flat player icons with gradient control bars, and a side-drawer player menu.
+- **Concept-faithful tablet UI (v1.3.0)** — Home concept 4: glassy Continue Watching hero
+  with thumbnail backdrop, Resume pill and progress, Up Next card, pill tabs/search, bottom
+  nav, tight library cards (thumbnail, duration badge, title, size/folder) in a 4-column
+  Tab S9 FE+ grid. Player concept 1: gradient bars, white circular centre play, orange seek
+  with buffered bar, permanent speed pill, refined (slightly enlarged) flat icons.
+  Menu concept 2: side drawer with header, now-playing card, grouped rows with values,
+  lock switch and progress footer.
 
 ## 🎞 Codec & format support
 

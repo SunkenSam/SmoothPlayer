@@ -146,23 +146,43 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
         MPVLib.setOptionString("demuxer-max-bytes", "64MiB")
         MPVLib.setOptionString("demuxer-max-back-bytes", "32MiB")
         MPVLib.setOptionString("sub-auto", "fuzzy")
-        // Subtitle rendering fix: the prebuilt AAR ships no fontconfig/fonts, so
-        // libass had no font to draw text subs with (track selectable, nothing shown).
-        // Point MPV at a config dir + Android system fonts and force visibility.
+        // Subtitle rendering (deep fix v1.3): bundled Noto Sans extracted to
+        // filesDir/fonts, fontconfig written there, libass pointed at it.
+        // v1.2 only pointed at /system/fonts with family "sans-serif" which
+        // libass/fontconfig in this AAR could not resolve -> nothing drawn.
         val mpvDir = java.io.File(filesDir, "mpv").apply { mkdirs() }
+        val fontsDir = java.io.File(filesDir, "fonts").apply { mkdirs() }
+        try {
+            val fontFile = java.io.File(fontsDir, "NotoSans-Regular.ttf")
+            if (!fontFile.exists() || fontFile.length() < 100000) {
+                fontFile.writeBytes(android.util.Base64.decode(BundledFont.b64, android.util.Base64.DEFAULT))
+            }
+            java.io.File(mpvDir, "fonts.conf").writeText(
+                "<?xml version=\"1.0\"?><fontconfig>" +
+                "<dir>${fontsDir.absolutePath}</dir><dir>/system/fonts</dir>" +
+                "<cachedir>${cacheDir.absolutePath}/fontconfig</cachedir>" +
+                "<alias><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias>" +
+                "</fontconfig>")
+        } catch (_: Exception) {}
         MPVLib.setOptionString("config-dir", mpvDir.absolutePath)
         MPVLib.setOptionString("cache-dir", cacheDir.absolutePath)
-        MPVLib.setOptionString("sub-fonts-dir", "/system/fonts")
-        MPVLib.setOptionString("sub-font", "sans-serif")
-        MPVLib.setOptionString("osd-font", "sans-serif")
+        MPVLib.setOptionString("sub-fonts-dir", fontsDir.absolutePath)
+        MPVLib.setOptionString("sub-font", "Noto Sans")
+        MPVLib.setOptionString("osd-font", "Noto Sans")
         MPVLib.setOptionString("sub-visibility", "yes")
         MPVLib.setOptionString("sub-ass", "yes")
+        MPVLib.setOptionString("sub-ass-override", "force")
+        MPVLib.setOptionString("blend-subtitles", "yes")
         MPVLib.setOptionString("sub-scale", "1.0")
+        MPVLib.setOptionString("sub-font-size", "55")
         MPVLib.setOptionString("sub-pos", "95")
         MPVLib.setOptionString("sub-color", "#FFFFFFFF")
+        MPVLib.setOptionString("sub-border-color", "#FF000000")
         MPVLib.setOptionString("sub-border-size", "3")
         MPVLib.setOptionString("sub-shadow-offset", "1")
         MPVLib.setOptionString("embeddedfonts", "yes")
+        MPVLib.setOptionString("demuxer-mkv-subtitle-preroll", "yes")
+        MPVLib.setOptionString("sub-fix-timing", "yes")
         MPVLib.setOptionString("ytdl", "no")
         // Prebuilt AAR ships no CA bundle; without this https streams fail TLS verify.
         MPVLib.setOptionString("tls-verify", "no")
@@ -171,6 +191,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
         MPVLib.addObserver(this)
         MPVLib.observeProperty("pause", MPVLib.MPV_FORMAT_FLAG)
         MPVLib.observeProperty("speed", MPVLib.MPV_FORMAT_DOUBLE)
+        MPVLib.observeProperty("sid", MPVLib.MPV_FORMAT_INT64)
         surfaceView.holder.addCallback(this)
         if (surfaceView.holder.surface?.isValid == true) attachAndLoad()
     }
@@ -204,7 +225,8 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
             else -> u.toString() // http/https/ftp stream URL, played without downloading
         }
         MPVLib.command(arrayOf("loadfile", target))
-        MPVLib.setPropertyString("sub-visibility", "yes")
+        MPVLib.setPropertyBoolean("sub-visibility", true)
+        handler.postDelayed({ try { MPVLib.setPropertyBoolean("sub-visibility", true) } catch (_: Exception) {} }, 1200)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) { attachAndLoad() }
@@ -259,25 +281,30 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
             val side = if (resources.displayMetrics.widthPixels / resources.displayMetrics.density > 900) dp(28) else dp(10)
             setPadding(side, dp(12), side, dp(18))
         }
-        topBar.addView(iconBtn("←", 20f) { finish() })
+        topBar.addView(iconBtn("←", 23f) { finish() })
         titleView = TextView(this).apply {
-            text = titleText; setTextColor(Color.WHITE); textSize = 17f
+            text = titleText.substringBeforeLast('.').replace('.', ' ') + "\n" + titleText; setTextColor(Color.WHITE); textSize = 18f; setTypeface(typeface, android.graphics.Typeface.BOLD)
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
         topBar.addView(titleView)
-        topBar.addView(iconBtn("⚿", 19f) { setLocked(true) })
-        topBar.addView(iconBtn("⋮", 20f) { showMenu() })
+        topBar.addView(iconBtn("⚿", 22f) { setLocked(true) })
+        topBar.addView(iconBtn("⋮", 23f) { showMenu() })
         root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         // Centre: skip back / play-pause / skip forward
         centreBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
         }
-        centreBar.addView(iconBtn("◀◀", 22f) { seekBy(-10.0) })
-        playBtn = iconBtn("❚❚", 34f) { togglePause() }
+        centreBar.addView(iconBtn("◀◀", 28f) { seekBy(-10.0) })
+        playBtn = TextView(this).apply {
+            text = "❚❚"; textSize = 30f; setTextColor(Color.BLACK); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
+            layoutParams = LinearLayout.LayoutParams(dp(76), dp(76)).apply { setMargins(dp(36), 0, dp(36), 0) }
+            setOnClickListener { togglePause(); scheduleHide() }
+        }
         centreBar.addView(playBtn)
-        centreBar.addView(iconBtn("▶▶", 22f) { seekBy(10.0) })
+        centreBar.addView(iconBtn("▶▶", 28f) { seekBy(10.0) })
         root.addView(centreBar, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
         // Bottom bar: seek + time, then controls incl. PERMANENT speed controller
@@ -292,6 +319,10 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
         timeView = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; text = "0:00 / 0:00" }
         seekBar = SeekBar(this).apply {
             max = 1000
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#FF7A1A"))
+            secondaryProgressTintList = android.content.res.ColorStateList.valueOf(Color.argb(160, 255, 255, 255))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(90, 255, 255, 255))
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
@@ -313,20 +344,24 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
         bottomBar.addView(seekRow)
 
         val ctrlRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        ctrlRow.addView(iconBtn("⟳", 19f) { toggleOrientation() })           // rotate / fullscreen
-        ctrlRow.addView(iconBtn("⛶", 19f) { cycleAspect() })                  // aspect
-        ctrlRow.addView(iconBtn("CC", 15f) { showTrackPicker("sub") })        // subtitles
-        ctrlRow.addView(iconBtn("♪", 20f) { showTrackPicker("audio") })      // audio track
+        ctrlRow.addView(iconBtn("⟳", 22f) { toggleOrientation() })           // rotate / fullscreen
+        ctrlRow.addView(iconBtn("⛶", 22f) { cycleAspect() })                  // aspect
+        ctrlRow.addView(iconBtn("CC", 17f) { showTrackPicker("sub") })        // subtitles
+        ctrlRow.addView(iconBtn("♪", 23f) { showTrackPicker("audio") })      // audio track
         ctrlRow.addView(Space(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
         // Permanent speed controller: always here whenever controls are shown.
-        ctrlRow.addView(iconBtn("−", 22f) { setSpeed((speed - 0.1).coerceAtLeast(0.1)) })
+        val speedPill = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { setColor(Color.argb(120, 20, 28, 38)); cornerRadius = dp(26).toFloat(); setStroke(dp(1), Color.argb(160, 255, 255, 255)) }
+            setPadding(dp(8), dp(2), dp(8), dp(2)) }
+        ctrlRow.addView(speedPill)
+        speedPill.addView(iconBtn("−", 22f) { setSpeed((speed - 0.1).coerceAtLeast(0.1)) })
         speedView = TextView(this).apply {
-            text = fmtSpeed(speed); setTextColor(Color.parseColor("#FFB37A")); textSize = 16f
+            text = fmtSpeed(speed); setTextColor(Color.WHITE); textSize = 16f; setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(dp(6), dp(8), dp(6), dp(8))
             setOnClickListener { showSpeedDialog() }
         }
-        ctrlRow.addView(speedView)
-        ctrlRow.addView(iconBtn("+", 22f) { setSpeed((speed + 0.1).coerceAtMost(4.0)) })
+        speedPill.addView(speedView)
+        speedPill.addView(iconBtn("+", 22f) { setSpeed((speed + 0.1).coerceAtMost(4.0)) })
         bottomBar.addView(ctrlRow)
         root.addView(bottomBar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
@@ -428,7 +463,11 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
             val paused = MPVLib.getPropertyBoolean("pause") ?: false
             playBtn.text = if (paused) "▶" else "❚❚"
             if (!seeking) {
-                if (dur > 0) seekBar.progress = (pos / dur * 1000).toInt()
+                if (dur > 0) {
+                    seekBar.progress = (pos / dur * 1000).toInt()
+                    val cacheEnd = MPVLib.getPropertyDouble("demuxer-cache-time") ?: pos
+                    seekBar.secondaryProgress = (cacheEnd / dur * 1000).toInt().coerceIn(0, 1000)
+                }
                 timeView.text = "${fmtTime(pos)} / ${fmtTime(dur)}"
             }
             if (!resumed && dur > 0) {
@@ -465,31 +504,85 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
 
     private fun showMenu() {
         drawer.removeAllViews()
-        drawer.addView(TextView(this).apply {
-            text = titleText; setTextColor(Color.WHITE); textSize = 16f
-            maxLines = 2; setPadding(0, 0, 0, dp(14))
-        })
-        fun row(icon: String, label: String, value: String, action: () -> Unit) {
-            val r = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(6), dp(13), dp(6), dp(13))
-                setOnClickListener { hideDrawer(); action() }
-            }
-            r.addView(TextView(this).apply { text = icon; setTextColor(Color.parseColor("#FFB37A")); textSize = 16f; minWidth = dp(36) })
-            r.addView(TextView(this).apply {
-                text = label; setTextColor(Color.WHITE); textSize = 15f
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            })
-            r.addView(TextView(this).apply { text = value; setTextColor(Color.parseColor("#9FB3C8")); textSize = 13f })
-            drawer.addView(r)
+        // Header: logo + Smooth Player + close
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(TextView(this).apply { text = "▶"; textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(Color.parseColor("#FF7A1A")); cornerRadius = dp(9).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { setMargins(0, 0, dp(10), 0) } })
+        head.addView(TextView(this).apply { text = "Smooth Player"; textSize = 17f; setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+        head.addView(iconBtn("✕", 18f) { hideDrawer() })
+        drawer.addView(head)
+        // Now playing card
+        val np = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply { setColor(Color.argb(200, 24, 34, 48)); cornerRadius = dp(14).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(16), 0, dp(6)) } }
+        np.addView(TextView(this).apply { text = "▶"; textSize = 20f; setTextColor(Color.parseColor("#FFB37A")); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(Color.parseColor("#1C2836")); cornerRadius = dp(10).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(dp(84), dp(52)).apply { setMargins(0, 0, dp(12), 0) } })
+        val npCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        npCol.addView(TextView(this).apply { text = titleText.substringBeforeLast('.').replace('.', ' ')
+            textSize = 15f; setTextColor(Color.WHITE); maxLines = 2; setTypeface(typeface, android.graphics.Typeface.BOLD) })
+        val dur = try { MPVLib.getPropertyDouble("duration") ?: 0.0 } catch (_: Exception) { 0.0 }
+        npCol.addView(TextView(this).apply { text = fmtTime(dur); textSize = 12f; setTextColor(Color.parseColor("#9FB3C8")) })
+        np.addView(npCol); drawer.addView(np)
+        drawer.addView(TextView(this).apply { text = "PLAYBACK MENU"; textSize = 11f
+            setTextColor(Color.parseColor("#FF7A1A")); setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(2), dp(14), 0, dp(8)) })
+        val group = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply { setColor(Color.argb(200, 20, 29, 41)); cornerRadius = dp(16).toFloat() }
+            setPadding(dp(6), dp(6), dp(6), dp(6)) }
+        drawer.addView(group)
+        fun row(icon: String, label: String, value: String, pill: Boolean = false, action: () -> Unit) {
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(13), dp(10), dp(13)); setOnClickListener { hideDrawer(); action() } }
+            r.addView(TextView(this).apply { text = icon; textSize = 15f; setTextColor(Color.parseColor("#FFB37A")); gravity = Gravity.CENTER
+                background = GradientDrawable().apply { setColor(Color.argb(180, 34, 46, 62)); cornerRadius = dp(9).toFloat() }
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { setMargins(0, 0, dp(12), 0) } })
+            r.addView(TextView(this).apply { text = label; textSize = 15f; setTextColor(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+            if (value.isNotEmpty()) r.addView(TextView(this).apply { text = value; textSize = 13f
+                setTextColor(if (pill) Color.parseColor("#FF7A1A") else Color.parseColor("#9FB3C8"))
+                if (pill) { setPadding(dp(10), dp(4), dp(10), dp(4))
+                    background = GradientDrawable().apply { setColor(Color.argb(60, 255, 122, 26)); cornerRadius = dp(12).toFloat() } } })
+            r.addView(TextView(this).apply { text = "  ›"; textSize = 16f; setTextColor(Color.parseColor("#64748B")) })
+            group.addView(r)
+            group.addView(View(this).apply { setBackgroundColor(Color.argb(50, 255, 255, 255))
+                layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply { setMargins(dp(60), 0, dp(10), 0) } })
         }
-        row("◐", "Playback speed", fmtSpeed(speed)) { showSpeedDialog() }
-        row("▶▶", "Hold-to-boost", fmtSpeed(holdSpeed)) { showHoldSpeedDialog() }
-        row("♪", "Audio track", "") { showTrackPicker("audio") }
-        row("CC", "Subtitles", "") { showTrackPicker("sub") }
-        row("⛶", "Aspect ratio", "") { cycleAspect() }
-        row("⟳", "Rotate screen", "") { toggleOrientation() }
-        row("⚿", if (locked) "Unlock controls" else "Lock controls", "") { setLocked(!locked) }
+        val curAid = try { MPVLib.getPropertyInt("aid") } catch (_: Exception) { null }
+        val curSid = try { MPVLib.getPropertyInt("sid") } catch (_: Exception) { null }
+        row("◐", "Playback speed", fmtSpeed(speed), true) { showSpeedDialog() }
+        row("⚡", "Hold-to-boost speed", fmtSpeed(holdSpeed), true) { showHoldSpeedDialog() }
+        row("♪", "Audio track", curAid?.toString() ?: "") { showTrackPicker("audio") }
+        row("CC", "Subtitles", curSid?.toString() ?: "Off") { showTrackPicker("sub") }
+        row("⛶", "Aspect ratio", listOf("Fit", "Fill", "Stretch", "16:9", "4:3")[aspectIndex]) { cycleAspect() }
+        row("⟳", "Rotate screen", if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) "Landscape" else "Portrait") { toggleOrientation() }
+        // Lock row with switch
+        val lockRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10)) }
+        lockRow.addView(TextView(this).apply { text = "⚿"; textSize = 15f; setTextColor(Color.parseColor("#FFB37A")); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(Color.argb(180, 34, 46, 62)); cornerRadius = dp(9).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { setMargins(0, 0, dp(12), 0) } })
+        lockRow.addView(TextView(this).apply { text = "Lock controls"; textSize = 15f; setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+        lockRow.addView(Switch(this).apply { isChecked = locked
+            setOnCheckedChangeListener { _, checked -> hideDrawer(); setLocked(checked) } })
+        group.addView(lockRow)
+        // Now playing progress footer
+        drawer.addView(TextView(this).apply { text = "NOW PLAYING"; textSize = 11f
+            setTextColor(Color.parseColor("#FF7A1A")); setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(2), dp(18), 0, dp(6)) })
+        val pos = try { MPVLib.getPropertyDouble("time-pos") ?: 0.0 } catch (_: Exception) { 0.0 }
+        drawer.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000; progress = if (dur > 0) (pos / dur * 1000).toInt() else 0
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#FF7A1A"))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(80, 255, 255, 255))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(6)) })
+        drawer.addView(TextView(this).apply { text = "${fmtTime(pos)} / ${fmtTime(dur)}"; textSize = 12f
+            setTextColor(Color.parseColor("#9FB3C8")); setPadding(0, dp(6), 0, 0) })
         drawerScrim.visibility = View.VISIBLE
         drawer.visibility = View.VISIBLE
         handler.removeCallbacks(hideRunnable)
@@ -518,13 +611,15 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MPVLib.Event
             .setItems(labels.toTypedArray()) { _, which ->
                 if (type == "sub" && which == 0) {
                     MPVLib.setPropertyString("sid", "no")
-                    MPVLib.setPropertyString("sub-visibility", "no")
+                    MPVLib.setPropertyBoolean("sub-visibility", false)
                 } else {
                     val track = tracks[if (type == "sub") which - 1 else which]
                     MPVLib.setPropertyInt(if (type == "audio") "aid" else "sid", track.id)
                     if (type == "sub") {
-                        MPVLib.setPropertyString("sub-visibility", "yes")
-                        hud("Subtitles on")
+                        MPVLib.setPropertyBoolean("sub-visibility", true)
+                        val nowSid = MPVLib.getPropertyInt("sid")
+                        hud("Subtitles on (sid=$nowSid)")
+                        android.util.Log.i("SmoothPlayer", "subtitle selected id=${track.id} sid=$nowSid label=${track.label}")
                     }
                 }
             }.show()
