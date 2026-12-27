@@ -30,7 +30,10 @@ of VLC's codec support.
   and http/https/content/file streams, so it appears in other apps' "Open with" list.
   In **File Manager+**, open a Google Drive video with *Open with → Smooth Player* and it
   streams without downloading first. Stream headers passed by the sending app are honoured.
-- **Home screen** — open a local file, open a stream URL, recent items.
+- **VLC-like library** — home screen scans your phone's media (MediaStore) into
+  **Videos / Audio / Folders** tabs with thumbnails, search, sort by name / date / size /
+  duration, rescan button, folder grouping, and long-press Play / Details. Recent items,
+  Open file and Open stream URL stay in the menu / Recent tab.
 
 ## 🎞 Codec & format support
 
