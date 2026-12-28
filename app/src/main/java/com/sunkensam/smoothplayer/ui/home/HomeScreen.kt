@@ -84,6 +84,10 @@ fun HomeScreen(
     onRequestPermission: () -> Unit,
     onShareItem: (MediaItem) -> Unit,
     onDeleteItem: (MediaItem) -> Unit,
+    // Downloaded Drive clubs on Your Library play through the Drive
+    // player path (local file preferred, so offline).
+    onPlayDriveFile: (fileId: String, title: String, episodeLabel: String, queueFileIds: List<String>) -> Unit =
+        { _, _, _, _ -> },
 ) {
     var actionItem by remember { mutableStateOf<MediaItem?>(null) }
     var actionThumb by remember { mutableStateOf<Bitmap?>(null) }
@@ -257,6 +261,18 @@ fun HomeScreen(
                             Text(state.settings.sortMode.label, fontSize = 12.sp, color = SmoothColors.TextMain)
                         }
                     }
+                }
+            }
+
+            // Downloaded Drive titles, smartly clubbed by series +
+            // season separately, on the main page (Your Library).
+            if (state.selectedTab == HomeTab.HOME && state.folderFilter == null) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "downloaded_clubs") {
+                    com.sunkensam.smoothplayer.ui.drive.DownloadsLibrarySection(
+                        sidePad = sidePad,
+                        searchQuery = state.searchQuery,
+                        onPlayDriveFile = onPlayDriveFile,
+                    )
                 }
             }
 

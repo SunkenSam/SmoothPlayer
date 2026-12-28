@@ -133,8 +133,14 @@ fun DriveHostScreen(
     }
 
     fun download(fileIds: List<String>) {
+        // Stamp series/season grouping metadata at enqueue time so the
+        // completed downloads club correctly on the Home page.
+        val metaByFileId = com.sunkensam.smoothplayer.data.drive
+            .downloadMetaByFileId(groups, matches)
         fileIds.forEach { id ->
-            filesById[id]?.let { graph.downloads.enqueue(it, settings.downloadsWifiOnly) }
+            filesById[id]?.let {
+                graph.downloads.enqueue(it, settings.downloadsWifiOnly, metaByFileId[id])
+            }
         }
     }
 

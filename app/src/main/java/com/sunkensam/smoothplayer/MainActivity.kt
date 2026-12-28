@@ -144,6 +144,9 @@ class MainActivity : ComponentActivity() {
                     onRequestPermission = { requestMediaPermissions() },
                     onShareItem = { shareMedia(it) },
                     onDeleteItem = { deleteMedia(it) },
+                    onPlayDriveFile = { fileId, title, label, queue ->
+                        launchDrivePlayer(fileId, title, label, queue)
+                    },
                 )
 
                 crashReportDialog?.let { report ->

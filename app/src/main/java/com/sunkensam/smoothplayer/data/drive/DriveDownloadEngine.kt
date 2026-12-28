@@ -46,10 +46,17 @@ class DriveDownloadEngine(
             .sumOf { File(it.localPath).takeIf { f -> f.exists() }?.length() ?: 0L }
 
     @Synchronized
-    override fun enqueue(file: DriveFileItem, wifiOnly: Boolean) {
+    override fun enqueue(file: DriveFileItem, wifiOnly: Boolean, meta: DownloadGroupMeta?) {
         filesById[file.fileId] = file
         val existing = _downloads.value.firstOrNull { it.fileId == file.fileId }
-        if (existing?.state == DownloadState.DONE && File(existing.localPath).exists()) return
+        if (existing?.state == DownloadState.DONE && File(existing.localPath).exists()) {
+            // Already downloaded: still stamp grouping metadata if the
+            // record predates it, so Home clubbing stays correct.
+            if (meta != null && meta.isUsable && !existing.groupMeta.isUsable) {
+                upsert(existing.withMeta(meta))
+            }
+            return
+        }
         if (jobs[file.fileId]?.isActive == true) return
         val record = (existing ?: DownloadRecord(
             fileId = file.fileId, name = file.name,
@@ -59,7 +66,7 @@ class DriveDownloadEngine(
             state = DownloadState.QUEUED, wifiOnly = wifiOnly, error = null,
             sizeBytes = if (file.sizeBytes > 0) file.sizeBytes else existing?.sizeBytes ?: 0,
             updatedAtMs = System.currentTimeMillis(),
-        )
+        ).let { if (meta != null && meta.isUsable) it.withMeta(meta) else it }
         upsert(record)
         jobs[file.fileId] = scope.launch { runDownload(file, record) }
     }
@@ -239,6 +246,13 @@ class DriveDownloadEngine(
                 put("localPath", r.localPath); put("sizeBytes", r.sizeBytes)
                 put("downloadedBytes", r.downloadedBytes); put("wifiOnly", r.wifiOnly)
                 r.error?.let { put("error", it) }; put("updatedAtMs", r.updatedAtMs)
+                if (r.groupKey.isNotBlank()) put("groupKey", r.groupKey)
+                if (r.groupTitle.isNotBlank()) put("groupTitle", r.groupTitle)
+                r.season?.let { put("season", it) }
+                r.episode?.let { put("episode", it) }
+                r.episodeEnd?.let { put("episodeEnd", it) }
+                r.posterPath?.let { put("posterPath", it) }
+                if (r.isMovie) put("isMovie", true)
             })
         }
         store.write(arr)
@@ -261,8 +275,26 @@ class DriveDownloadEngine(
                 wifiOnly = o.optBoolean("wifiOnly", true),
                 error = o.optString("error").takeIf { it.isNotBlank() },
                 updatedAtMs = o.optLong("updatedAtMs"),
+                groupKey = o.optString("groupKey"),
+                groupTitle = o.optString("groupTitle"),
+                season = if (o.has("season") && !o.isNull("season")) o.optInt("season") else null,
+                episode = if (o.has("episode") && !o.isNull("episode")) o.optInt("episode") else null,
+                episodeEnd = if (o.has("episodeEnd") && !o.isNull("episodeEnd")) o.optInt("episodeEnd") else null,
+                posterPath = o.optString("posterPath").takeIf { it.isNotBlank() },
+                isMovie = o.optBoolean("isMovie", false),
             )
         }
         return out
     }
 }
+
+/** Stamp grouping metadata onto a record (Home download clubbing). */
+private fun DownloadRecord.withMeta(meta: DownloadGroupMeta): DownloadRecord = copy(
+    groupKey = meta.groupKey.ifBlank { groupKey },
+    groupTitle = meta.title.ifBlank { groupTitle },
+    season = meta.season ?: season,
+    episode = meta.episode ?: episode,
+    episodeEnd = meta.episodeEnd ?: episodeEnd,
+    posterPath = meta.posterPath ?: posterPath,
+    isMovie = meta.isMovie,
+)
