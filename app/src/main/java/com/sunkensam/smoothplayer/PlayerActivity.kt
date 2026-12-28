@@ -48,6 +48,7 @@ import com.sunkensam.smoothplayer.ui.player.PlayerUiState
 import com.sunkensam.smoothplayer.ui.player.SwipeSeekPreview
 import com.sunkensam.smoothplayer.ui.theme.SmoothPlayerTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -86,6 +87,11 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     private var lastVolumeBeforeDuck = 100
     private var loadStartedAtMs = 0L
     private var driveFileId: String? = null
+    // Drive file actually loaded into MPV. loadedUri holds the https/file
+    // URL, never "drive:<id>", so comparing it to currentUri always
+    // mismatched and Drive playback restarted from 0 on surface recreation.
+    private var loadedDriveFileId: String? = null
+    private var driveLoadJob: Job? = null
     private var driveQueue: List<String> = emptyList()
     private var driveRetried401 = false
     private var playingLocalDriveFile = false
@@ -437,8 +443,12 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     private fun loadCurrentIfReady(forceReload: Boolean = false) {
         val driveId = driveFileId
         if (driveId != null) {
+            if (!forceReload && loadedDriveFileId == driveId) return
             loadStartedAtMs = System.currentTimeMillis()
-            lifecycleScope.launch(Dispatchers.IO) {
+            // Cancel any in-flight Drive load so a slow earlier episode
+            // can't loadMedia after a newer switch.
+            driveLoadJob?.cancel()
+            driveLoadJob = lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     val graph = DriveGraph.get(this@PlayerActivity)
                     // Resolve queue automatically from just fileId so every entry point matches.
@@ -492,7 +502,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                         playingLocalDriveFile = true
                         val localSubs = graph.downloads.localSubtitlesFor(driveId)
                         withContext(Dispatchers.Main) {
+                            if (driveFileId != driveId) return@withContext
                             val res = mpv.loadMedia(Uri.fromFile(java.io.File(local)), null, localSubs, forceReload = true)
+                            if (res.isSuccess) loadedDriveFileId = driveId
                             if (res.isFailure) uiState.update {
                                 it.copy(errorMessage = res.exceptionOrNull()?.message ?: "Failed to open download.", buffering = false)
                             } else uiState.update { it.copy(errorMessage = null) }
@@ -511,7 +523,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                     val headerStr = req.headers.entries.joinToString(",") { "${it.key}: ${it.value}" }
                     currentHeaders = headerStr
                     withContext(Dispatchers.Main) {
+                        if (driveFileId != driveId) return@withContext
                         val res = mpv.loadMedia(Uri.parse(req.url), headerStr, sidecarPaths, forceReload = true)
+                        if (res.isSuccess) loadedDriveFileId = driveId
                         if (res.isFailure) uiState.update {
                             it.copy(errorMessage = res.exceptionOrNull()?.message ?: "Failed to open Drive stream.", buffering = false)
                         } else uiState.update { it.copy(errorMessage = null) }
@@ -632,6 +646,14 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     private fun switchToMediaItem(item: MediaItem) {
         savePositionNow()
         cancelAutoPlay()
+        // Leaving Drive: stale drive state must not reload the old file.
+        driveLoadJob?.cancel()
+        driveFileId = null
+        loadedDriveFileId = null
+        driveQueue = emptyList()
+        currentDriveGroupKey = ""
+        cancelledPromptForCurrent = false
+        drivePromptStarted = false
         currentUri = item.uri
         currentFolder = item.folder
         currentDataPath = item.dataPath
@@ -1221,12 +1243,54 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         }
 
         override fun onPlayNextNow() {
-            val target = autoPlayTarget ?: return
-            cancelAutoPlay()
-            switchToMediaItem(target)
+            val target = autoPlayTarget
+            if (target != null) {
+                cancelAutoPlay()
+                switchToMediaItem(target)
+                return
+            }
+            // Drive up-next prompt (no local autoPlayTarget).
+            val nextId = driveFileId?.let { resolvedDriveQueue.nextAfter(it)?.fileId }
+            if (nextId != null) switchDriveFile(nextId)
         }
 
-        override fun onCancelAutoPlay() = cancelAutoPlay()
+        override fun onCancelAutoPlay() {
+            cancelAutoPlay()
+            cancelledPromptForCurrent = true
+            drivePromptStarted = false
+            uiState.update {
+                it.copy(upNextPromptTitle = null, upNextPromptCountdownSec = null)
+            }
+        }
+
+        override fun onSkipIntro() {
+            val end = uiState.value.skipIntroEndSec ?: return
+            if (::mpv.isInitialized) mpv.seekExact(end)
+            uiState.update { it.copy(skipIntroEndSec = null) }
+            showHud("Intro skipped")
+            scheduleHide()
+        }
+
+        override fun onContinueWatching() {
+            consecutiveAutoPlays = 0
+            userTouchedThisEpisode = true
+            uiState.update { it.copy(showStillWatching = false) }
+            if (::mpv.isInitialized) mpv.setPaused(false)
+            // If the prompt paused before advancing, play the next episode.
+            val nextId = driveFileId?.let { resolvedDriveQueue.nextAfter(it)?.fileId }
+            if (nextId != null && uiState.value.upNextPromptTitle == null &&
+                uiState.value.positionSec > 0.0 &&
+                uiState.value.durationSec > 0.0 &&
+                uiState.value.positionSec >= uiState.value.durationSec - 25.0
+            ) {
+                switchDriveFile(nextId)
+            }
+        }
+
+        override fun onStopWatching() {
+            savePositionNow()
+            finish()
+        }
         override fun onDismissError() = uiState.update { it.copy(errorMessage = null) }
     }
 

@@ -131,8 +131,18 @@ fun HomeScreen(
         val statusBarTop = with(LocalDensity.current) {
             WindowInsets.statusBars.getTop(this).toDp()
         }
-        val heroHeight = (heightDp * if (isWide) 0.40f else 0.46f)
-            .coerceIn(260.dp, 460.dp)
+        // Hero must be tall enough that its bottom-anchored text column
+        // (eyebrow + title + meta + progress + buttons, ~216dp) clears the
+        // overlaid top bar (status bar + 60dp). Padding the column does not
+        // move bottom-anchored content, so grow the hero instead — this is
+        // what overlapped on short/landscape/tablet heights.
+        val fontScale = LocalDensity.current.fontScale
+        val heroMinHeight = statusBarTop +
+            (if (isWide) 300.dp else 290.dp) * fontScale.coerceIn(1f, 1.3f)
+        val heroHeight = maxOf(
+            (heightDp * if (isWide) 0.40f else 0.46f).coerceIn(260.dp, 460.dp),
+            heroMinHeight,
+        )
 
         val historyMap = remember(state.history) {
             state.history.associateBy { it.uri }
@@ -236,9 +246,8 @@ fun HomeScreen(
                         HeroBanner(
                             hero = state.hero,
                             height = heroHeight,
-                            topSafeInset = statusBarTop + 72.dp,
                             sidePad = sidePad,
-                            isTablet = isWide,
+                            isTablet = isTablet,
                             viewModel = viewModel,
                             onResume = { onPlayHistory(state.hero.entry, false) },
                             onToggleWatchLater = { viewModel.toggleWatchLater(state.hero.entry.uri) },
@@ -626,7 +635,6 @@ private fun HomeHeader(
 private fun HeroBanner(
     hero: HeroState,
     height: Dp,
-    topSafeInset: Dp = 0.dp,
     sidePad: Dp,
     isTablet: Boolean,
     viewModel: HomeViewModel,
@@ -737,7 +745,7 @@ private fun HeroBanner(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = sidePad, end = sidePad, top = topSafeInset + 8.dp, bottom = 22.dp)
+                .padding(horizontal = sidePad, vertical = 22.dp)
                 .widthIn(max = if (isTablet) 540.dp else 360.dp),
         ) {
             Text(

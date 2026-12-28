@@ -54,6 +54,8 @@ interface DownloadEngine {
     fun enqueue(file: DriveFileItem, wifiOnly: Boolean = true, meta: DownloadGroupMeta? = null)
     fun pause(fileId: String)
     fun pauseAll() {}
+    fun resumeAll() {}
+    fun cancelAllActive() {}
     fun resume(fileId: String)
     fun cancel(fileId: String)
     fun retry(fileId: String)

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -75,7 +76,8 @@ fun FolderPickerScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(SmoothColors.HomeBg),
+            .background(SmoothColors.HomeBg)
+            .statusBarsPadding(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = SmoothDimens.SpaceLg,
             end = SmoothDimens.SpaceLg,

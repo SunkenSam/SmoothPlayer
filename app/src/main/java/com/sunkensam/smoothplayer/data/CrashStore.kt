@@ -62,6 +62,10 @@ object CrashStore {
         .replace(Regex("(?i)(clientSecret[\"']?\\s*[:=]\\s*[\"']?)[^\"'\\s,}]+"), "$1<redacted>")
         .replace(Regex("GOCSPX-[A-Za-z0-9_\\-]+"), "GOCSPX-<redacted>")
         .replace(Regex("eyJ[A-Za-z0-9._\\-]{20,}"), "<redacted-token>")
+        .replace(Regex("(?i)(accessToken[\"']?\\s*[:=]\\s*[\"']?)[^\"'\\s,}]+"), "$1<redacted>")
+        .replace(Regex("(?i)(sealedClient[\"']?\\s*[:=]\\s*[\"']?)[^\"'\\s,}]+"), "$1<redacted>")
+        .replace(Regex("(?i)([?&](?:sc|folio_drive)=)[^&\\s]+"), "$1<redacted>")
+        .replace(Regex("(?i)(Cookie\\s*[:=]\\s*)\\S+"), "$1<redacted>")
 
     fun getLastReport(context: Context): String? {
         return try {

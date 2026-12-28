@@ -63,6 +63,7 @@ class DownloadTask(
 
         var expectedSize = record.sizeBytes
         var attempt = 0
+        var attemptStartBytes = -1L
         var retried401 = false
         var lastPartBytes = if (partFile.exists()) partFile.length() else 0L
 
@@ -79,6 +80,13 @@ class DownloadTask(
 
             val currentOffset = if (partFile.exists()) partFile.length() else 0L
             lastPartBytes = currentOffset
+            // Transient drops spread over a multi-GB download must not
+            // exhaust the retry budget: reset it after real progress.
+            if (attemptStartBytes < 0L) attemptStartBytes = currentOffset
+            if (currentOffset - attemptStartBytes >= 8L * 1024 * 1024) {
+                attempt = 0
+                attemptStartBytes = currentOffset
+            }
             if (expectedSize > 0L) {
                 val remaining = (expectedSize - currentOffset).coerceAtLeast(0L)
                 if (remaining > availableBytes()) {
@@ -125,20 +133,32 @@ class DownloadTask(
                         if (currentOffset > targetSize) {
                             partFile.delete()
                             lastPartBytes = 0L
-                            continue
+                            attemptStartBytes = 0L
+                            if (attempt < retryDelaysMs.size) {
+                                delay(retryDelaysMs[attempt++])
+                                continue
+                            }
+                            return Result.Failed("Download failed (range error)", 0L)
                         }
                         return verifyAndCommit(partFile, finalFile, targetSize)
                     }
-                    // Otherwise partial length is stale/invalid: restart cleanly from 0
+                    // Otherwise partial length is stale/invalid: restart
+                    // cleanly from 0, but count it against the retry budget
+                    // with backoff so a server stuck on 416 can't tight-loop.
                     partFile.delete()
                     lastPartBytes = 0L
-                    continue
+                    attemptStartBytes = 0L
+                    if (attempt < retryDelaysMs.size) {
+                        delay(retryDelaysMs[attempt++])
+                        continue
+                    }
+                    return Result.Failed("Download failed (range error)", 0L)
                 }
 
                 // Read error body for 4xx/5xx diagnostics & retryable rate-limit check
                 if (code !in 200..299) {
                     val errBody = try {
-                        conn.errorStream?.bufferedReader()?.readText().orEmpty()
+                        conn.errorStream?.bufferedReader()?.let { r -> val buf = CharArray(8192); val n = r.read(buf); if (n > 0) String(buf, 0, n) else "" }.orEmpty()
                     } catch (_: Throwable) {
                         ""
                     }

@@ -1,8 +1,5 @@
 package com.sunkensam.smoothplayer.data.drive
 
-import android.app.job.JobInfo
-import android.app.job.JobScheduler
-import android.content.ComponentName
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -63,6 +60,11 @@ class DriveDownloadEngine(
     private var nextQueueOrder = 1L
     private var lastDiskFlushMs = 0L
     private var lastNotifMs = 0L
+    private var lastNotifSignature = ""
+    private var lastProgressPublishMs = 0L
+    // Coalesced async persistence: latest snapshot wins, written off-mutex.
+    private val saveMutex = Mutex()
+    @Volatile private var pendingSave: List<DownloadRecord>? = null
 
     private val _downloads = MutableStateFlow<List<DownloadRecord>>(emptyList())
     override val downloads: StateFlow<List<DownloadRecord>> = _downloads.asStateFlow()
@@ -165,7 +167,9 @@ class DriveDownloadEngine(
                 running.keys.toList()
             }
             ids.forEach { stopSafely(it) }
-            DownloadService.stop(appContext)
+            // Keep the paused notification (Resume/Cancel) instead of
+            // stopping the service outright.
+            mutex.withLock { updateBackgroundServiceLocked() }
         }
     }
 
@@ -187,6 +191,37 @@ class DriveDownloadEngine(
                 running.keys.toList()
             }
             ids.forEach { stopSafely(it) }
+        }
+    }
+
+    override fun resumeAll() {
+        scope.launch {
+            mutex.withLock {
+                var changed = false
+                for (i in records.indices) {
+                    val r = records[i]
+                    if (r.state == DownloadState.PAUSED || r.state == DownloadState.WAITING) {
+                        records[i] = r.copy(
+                            state = DownloadState.QUEUED,
+                            error = null,
+                            updatedAtMs = System.currentTimeMillis(),
+                        )
+                        changed = true
+                    }
+                }
+                if (changed) publish(persist = true)
+                scheduleNextLocked()
+            }
+        }
+    }
+
+    override fun cancelAllActive() {
+        scope.launch {
+            val ids = mutex.withLock {
+                records.filter { it.isActive || it.state == DownloadState.WAITING ||
+                    it.state == DownloadState.PAUSED }.map { it.fileId }
+            }
+            ids.forEach { cancel(it) }
         }
     }
 
@@ -215,20 +250,17 @@ class DriveDownloadEngine(
 
     override fun cancel(fileId: String) {
         scope.launch {
-            mutex.withLock {
+            val removed = mutex.withLock {
                 // Remove record immediately so stale task never re-adds it
-                val removed = records.firstOrNull { it.fileId == fileId }
+                val r = records.firstOrNull { it.fileId == fileId }
                 records.removeAll { it.fileId == fileId }
                 publish(persist = true)
-                removed
+                r
             }
             stopSafely(fileId)
-            mutex.withLock {
-                // Clean up any partial file after writer has fully terminated
-                val fileDir = dir.listFiles { f -> f.name.startsWith("$fileId-") }.orEmpty()
-                fileDir.forEach { try { it.delete() } catch (_: Throwable) {} }
-                scheduleNextLocked()
-            }
+            // Clean up media + poster/backdrop/subtitles after writer stopped.
+            removed?.let { deleteFilesFor(it) }
+            mutex.withLock { scheduleNextLocked() }
         }
     }
 
@@ -309,14 +341,16 @@ class DriveDownloadEngine(
     fun kickQueue() {
         scope.launch {
             mutex.withLock {
+                var changed = false
                 for (i in records.indices) {
                     val r = records[i]
                     if (r.state == DownloadState.WAITING && canUseNetwork(r.wifiOnly)) {
                         records[i] = r.copy(state = DownloadState.QUEUED, error = null)
+                        changed = true
                     }
                 }
                 scheduleNextLocked()
-                publish(persist = false)
+                if (changed) publish(persist = false)
             }
         }
     }
@@ -401,7 +435,14 @@ class DriveDownloadEngine(
                         val now = System.currentTimeMillis()
                         val needDisk = now - lastDiskFlushMs >= 5_000L
                         if (needDisk) lastDiskFlushMs = now
-                        publish(persist = needDisk)
+                        // Throttle UI emissions: progress ticks arrive every
+                        // 450ms per task and collectors sit at the root of
+                        // composition, so unthrottled publishes recompose
+                        // the whole app several times a second.
+                        if (needDisk || now - lastProgressPublishMs >= 1_000L) {
+                            lastProgressPublishMs = now
+                            publish(persist = needDisk)
+                        }
                         if (now - lastNotifMs >= 1_000L) {
                             lastNotifMs = now
                             updateBackgroundServiceLocked()
@@ -450,9 +491,18 @@ class DriveDownloadEngine(
                             error = null,
                             updatedAtMs = System.currentTimeMillis(),
                         )
-                        // Download poster, backdrop, and sidecar subtitles for offline use
+                        // Download poster, backdrop, and sidecar subtitles for offline use.
+                        // Capture the record now: existsIdx may shift before
+                        // the coroutine runs (cancel/delete), which used to
+                        // fetch for the wrong record or crash the app.
+                        val doneRecord = records[existsIdx]
+                        DownloadService.notifyComplete(
+                            appContext,
+                            doneRecord.fileId,
+                            doneRecord.groupTitle.ifBlank { doneRecord.name },
+                        )
                         scope.launch(Dispatchers.IO) {
-                            fetchOfflineAssets(records[existsIdx])
+                            fetchOfflineAssets(doneRecord)
                         }
                     }
                     is DownloadTask.Result.Waiting -> {
@@ -471,6 +521,12 @@ class DriveDownloadEngine(
                     is DownloadTask.Result.Failed -> {
                         val cur = records[existsIdx]
                         if (cur.state != DownloadState.PAUSED) {
+                            DownloadService.notifyFailed(
+                                appContext,
+                                cur.fileId,
+                                cur.groupTitle.ifBlank { cur.name },
+                                result.reason,
+                            )
                             records[existsIdx] = cur.copy(
                                 state = DownloadState.FAILED,
                                 downloadedBytes = result.downloadedBytes,
@@ -589,39 +645,61 @@ class DriveDownloadEngine(
         _downloads.value = snapshot
         if (persist) {
             lastDiskFlushMs = System.currentTimeMillis()
-            store.save(snapshot)
+            // Write off the engine mutex, coalescing bursts (e.g. season
+            // enqueue) into the latest snapshot only.
+            pendingSave = snapshot
+            scope.launch {
+                saveMutex.withLock {
+                    val toSave = pendingSave ?: return@withLock
+                    pendingSave = null
+                    store.save(toSave)
+                }
+            }
         }
     }
 
     private fun updateBackgroundServiceLocked() {
-        val active = records.filter { it.isActive }
-        if (active.isEmpty()) {
+        // Active + paused/waiting all keep the YouTube-style notification so
+        // background state stays visible and controllable.
+        val visible = records.filter {
+            it.isActive || it.state == DownloadState.PAUSED || it.state == DownloadState.WAITING
+        }
+        if (visible.isEmpty()) {
+            lastNotifSignature = ""
             DownloadService.stop(appContext)
             return
         }
-        val totalBytes = active.sumOf { it.sizeBytes.coerceAtLeast(0L) }
-        val doneBytes = active.sumOf { it.downloadedBytes.coerceAtLeast(0L) }
+        val active = visible.filter { it.isActive }
+        val paused = active.isEmpty()
+        val counted = if (paused) visible else active
+        val totalBytes = counted.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+        val doneBytes = counted.sumOf { it.downloadedBytes.coerceAtLeast(0L) }
         val pct = if (totalBytes > 0L) ((doneBytes * 100L) / totalBytes).toInt() else 0
-        val totalSpeed = active.sumOf { if (it.state == DownloadState.DOWNLOADING) it.speedBytesPerSec else 0L }
-        val firstName = active.firstOrNull { it.state == DownloadState.DOWNLOADING }?.name ?: active.first().name
-        DownloadService.update(appContext, active.size, firstName, pct, totalSpeed)
-
-        if (Build.VERSION.SDK_INT >= 34) {
-            try {
-                val js = appContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
-                val info = JobInfo.Builder(
-                    JOB_ID,
-                    ComponentName(appContext, DownloadTransferJobService::class.java),
-                )
-                    .setUserInitiated(true)
-                    .setRequiredNetworkType(
-                        if (active.all { it.wifiOnly }) JobInfo.NETWORK_TYPE_UNMETERED
-                        else JobInfo.NETWORK_TYPE_ANY,
-                    )
-                    .build()
-                js?.schedule(info)
-            } catch (_: Throwable) {}
+        val totalSpeed = active.sumOf {
+            if (it.state == DownloadState.DOWNLOADING) it.speedBytesPerSec else 0L
         }
+        val eta = if (totalSpeed > 0L && totalBytes > doneBytes) {
+            (totalBytes - doneBytes) / totalSpeed
+        } else -1L
+        val first = counted.firstOrNull { it.state == DownloadState.DOWNLOADING } ?: counted.first()
+        val title = first.groupTitle.ifBlank { first.name }
+        // Notify at most on percent/state/count change (engine also caps
+        // progress-driven calls to ~1/sec).
+        val signature = "${counted.size}|$pct|$paused|${first.fileId}|${first.state}"
+        if (signature == lastNotifSignature) return
+        lastNotifSignature = signature
+        DownloadService.update(
+            context = appContext,
+            activeCount = counted.size,
+            title = title,
+            percent = pct,
+            downloadedBytes = doneBytes,
+            totalBytes = totalBytes,
+            speedBytesPerSec = totalSpeed,
+            etaSeconds = eta,
+            paused = paused,
+            fileId = first.fileId,
+        )
     }
 
     private fun registerNetworkCallback() {
@@ -662,9 +740,6 @@ class DriveDownloadEngine(
     private fun sanitize(name: String): String =
         name.replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank { "download" }
 
-    companion object {
-        private const val JOB_ID = 4201
-    }
 }
 
 private fun DownloadRecord.withMeta(meta: DownloadGroupMeta): DownloadRecord = copy(

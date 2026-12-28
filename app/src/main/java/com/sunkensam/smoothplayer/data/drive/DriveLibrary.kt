@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,41 +26,118 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
     override val index: StateFlow<List<DriveFileItem>> = _index.asStateFlow()
     private val _scan = MutableStateFlow(DriveScanState())
     override val scanState: StateFlow<DriveScanState> = _scan.asStateFlow()
-    @Volatile private var scanning = false
+    // Scans run in this library-owned scope, never in a composition scope:
+    // leaving the Drive tab used to cancel the scan and surface
+    // "The coroutine scope left the composition" as a red error banner.
+    private val scanScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scanMutex = kotlinx.coroutines.sync.Mutex()
+    private var scanJob: Job? = null
+    private var pendingForceScan = false
 
     override suspend fun scan(force: Boolean) {
-        if (scanning) return; scanning = true
+        val job = scanMutex.withLock {
+            val active = scanJob?.takeIf { it.isActive }
+            if (active != null) {
+                // Coalesce: a forced rescan queues exactly one more run.
+                if (force) pendingForceScan = true
+                active
+            } else {
+                scanScope.launch { runScanLoop() }.also { scanJob = it }
+            }
+        }
+        // Awaiting a job owned by scanScope: caller cancellation (leaving
+        // composition) does not cancel the scan itself.
+        job.join()
+    }
+
+    private suspend fun runScanLoop() {
+        do {
+            scanMutex.withLock { pendingForceScan = false }
+            doScan()
+        } while (scanMutex.withLock { pendingForceScan })
+    }
+
+    private suspend fun doScan() {
+        val previous = _scan.value
         val roots = settings().selectedFolders
-        if (roots.isEmpty()) { _scan.value = DriveScanState(DriveScanPhase.DONE, lastScanAtMs = System.currentTimeMillis()); scanning = false; return }
-        _scan.value = DriveScanState(DriveScanPhase.SCANNING)
+        if (roots.isEmpty()) {
+            _index.value = emptyList(); saveCache(emptyList())
+            _scan.value = DriveScanState(DriveScanPhase.DONE, 0, 0, previous.lastScanAtMs)
+            return
+        }
+        _scan.value = DriveScanState(
+            DriveScanPhase.SCANNING,
+            lastScanAtMs = previous.lastScanAtMs,
+        )
         try {
-            val token = auth.accessToken() ?: throw IllegalStateException("Not signed in to Google Drive")
+            var token = auth.accessToken()
+                ?: throw IllegalStateException("Not signed in to Google Drive")
             val found = ConcurrentHashMap<String, DriveFileItem>() // dedupe by fileId (parent+child roots)
             val visited = ConcurrentHashMap.newKeySet<String>()
             val folders = AtomicInteger(0)
             val semaphore = Semaphore(4)
-            coroutineScope {
-                // Parallel branch listing capped to 4 concurrent folder requests.
-                roots.map { root -> async(Dispatchers.IO) {
-                    walk(token, root.id, root.ancestorSegments + root.name, listOf(root.id), root.id, found, visited, folders, semaphore) } }
-                    .awaitAll()
+            val lastProgressMs = java.util.concurrent.atomic.AtomicLong(0L)
+            val onProgress: () -> Unit = {
+                val now = System.currentTimeMillis()
+                val last = lastProgressMs.get()
+                if (now - last >= 500L && lastProgressMs.compareAndSet(last, now)) {
+                    _scan.value = DriveScanState(
+                        DriveScanPhase.SCANNING, folders.get(), found.size,
+                        previous.lastScanAtMs,
+                    )
+                }
+            }
+            try {
+                coroutineScope {
+                    // Parallel branch listing capped to 4 concurrent folder requests.
+                    roots.map { root -> async(Dispatchers.IO) {
+                        walk(token, root.id, root.ancestorSegments + root.name, listOf(root.id), root.id, found, visited, folders, semaphore, onProgress) } }
+                        .awaitAll()
+                }
+            } catch (e: DriveUnauthorizedException) {
+                // Token expired mid-scan: refresh once and redo the walk.
+                token = auth.refresh(force = true)
+                    ?: throw IllegalStateException("Drive session expired — sign in again")
+                found.clear(); visited.clear(); folders.set(0)
+                coroutineScope {
+                    roots.map { root -> async(Dispatchers.IO) {
+                        walk(token, root.id, root.ancestorSegments + root.name, listOf(root.id), root.id, found, visited, folders, semaphore, onProgress) } }
+                        .awaitAll()
+                }
             }
             val list = found.values.sortedWith(compareBy({ it.ancestorSegments.joinToString("/") }, { it.name.lowercase() }))
             _index.value = list; saveCache(list)
             _scan.value = DriveScanState(DriveScanPhase.DONE, folders.get(), list.size, System.currentTimeMillis())
         } catch (e: CancellationException) {
-            _scan.value = DriveScanState(DriveScanPhase.IDLE)
+            _scan.value = DriveScanState(DriveScanPhase.IDLE, lastScanAtMs = previous.lastScanAtMs)
             throw e
         } catch (e: Exception) {
-            _scan.value = DriveScanState(DriveScanPhase.ERROR, error = e.message ?: "Drive scan failed")
-        } finally { scanning = false }
+            _scan.value = DriveScanState(
+                DriveScanPhase.ERROR,
+                lastScanAtMs = previous.lastScanAtMs,
+                error = friendlyScanError(e),
+            )
+        }
     }
+
+    /** Never show raw exception text (hostnames, HTTP codes) to the user. */
+    private fun friendlyScanError(e: Exception): String = when {
+        e is IOException -> "Couldn't reach Google Drive — check your connection and retry"
+        e.message?.contains("Not signed in") == true -> "Not signed in to Google Drive"
+        e.message?.contains("session expired") == true ->
+            "Drive session expired — sign in again from Drive settings"
+        else -> "Drive scan failed — pull to retry or check Drive settings"
+    }
+
+    private class DriveUnauthorizedException : Exception("unauthorized")
 
     private suspend fun walk(token: String, folderId: String, segments: List<String>,
         chain: List<String>, rootId: String, found: ConcurrentHashMap<String, DriveFileItem>,
-        visited: MutableSet<String>, folders: AtomicInteger, semaphore: Semaphore) {
+        visited: MutableSet<String>, folders: AtomicInteger, semaphore: Semaphore,
+        onProgress: () -> Unit = {}) {
         if (!visited.add(folderId)) return
         folders.incrementAndGet()
+        onProgress()
         val children = semaphore.withPermit { listFolder(token, folderId) }
         coroutineScope {
             val jobs = mutableListOf<Deferred<Unit>>()
@@ -68,9 +146,22 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
                     parentChainIds = chain, selectedRootId = rootId)
                 when {
                     item.isFolder -> jobs += async(Dispatchers.IO) {
-                        walk(token, item.fileId, segments + item.name, chain + item.fileId, rootId, found, visited, folders, semaphore) }
-                    item.isShortcut -> { // keep marker; resolve target id, skip traversing target folder here so seasons don't split into separate show cards
-                        found.putIfAbsent(item.fileId, item) }
+                        walk(token, item.fileId, segments + item.name, chain + item.fileId, rootId, found, visited, folders, semaphore, onProgress) }
+                    item.isShortcut -> {
+                        // Traverse shortcut folders (v3.0.1 dropped their
+                        // contents entirely), but attribute items to the
+                        // shortcut's parent segments — not segments+name —
+                        // so a shortcut season folder clubs into the parent
+                        // show instead of splitting into its own card.
+                        val targetId = item.shortcutTargetId
+                        if (targetId != null && item.shortcutTargetMime == FOLDER_MIME) {
+                            jobs += async(Dispatchers.IO) {
+                                walk(token, targetId, segments, chain + targetId, rootId, found, visited, folders, semaphore, onProgress)
+                            }
+                        } else {
+                            found.putIfAbsent(item.fileId, item)
+                        }
+                    }
                     else -> found.putIfAbsent(item.fileId, item)
                 }
             }
@@ -88,7 +179,7 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
                 "&supportsAllDrives=true&includeItemsFromAllDrives=true&orderBy=folder,name"
             if (page != null) url += "&pageToken=${URLEncoder.encode(page, "UTF-8")}"
             val (code, body) = httpGetWithRetry(url, token)
-            if (code == 401) throw IllegalStateException("Drive session expired (401) — refresh and retry")
+            if (code == 401) throw DriveUnauthorizedException()
             if (code !in 200..299) throw IllegalStateException("Drive list failed ($code)")
             val obj = JSONObject(body); val arr = obj.optJSONArray("files") ?: JSONArray()
             for (i in 0 until arr.length()) { val f = arr.optJSONObject(i) ?: continue
@@ -114,8 +205,15 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
      *  Returns child folders only, deduped by id, name-sorted. */
     suspend fun listFolders(parentId: String, ancestorSegments: List<String> = emptyList()): List<DriveFolderNode> =
         kotlinx.coroutines.withContext(Dispatchers.IO) {
-            val token = auth.accessToken() ?: throw IllegalStateException("Not signed in to Google Drive")
-            listFolder(token, parentId)
+            var token = auth.accessToken() ?: throw IllegalStateException("Not signed in to Google Drive")
+            val children = try {
+                listFolder(token, parentId)
+            } catch (_: DriveUnauthorizedException) {
+                token = auth.refresh(force = true)
+                    ?: throw IllegalStateException("Drive session expired — sign in again")
+                listFolder(token, parentId)
+            }
+            children
                 .filter { it.isFolder }
                 .distinctBy { it.fileId }
                 .sortedBy { it.name.lowercase() }
@@ -128,7 +226,7 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
             "https://www.googleapis.com/drive/v3/files/$fileId?alt=media&supportsAllDrives=true",
             mapOf("Authorization" to "Bearer $token"), fileId)
     }
-    override suspend fun onUnauthorized(): Boolean = auth.refresh() != null
+    override suspend fun onUnauthorized(): Boolean = auth.refresh(force = true) != null
 
     override fun sidecarsFor(file: DriveFileItem): List<DriveFileItem> {
         val base = file.name.substringBeforeLast('.').lowercase()

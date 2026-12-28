@@ -13,6 +13,9 @@ import javax.crypto.spec.GCMParameterSpec
 /** Android Keystore AES-GCM encrypted values in private prefs. No secrets logged. */
 class KeystoreSecureStore(context: Context) : SecureStore {
     private val prefs = context.applicationContext.getSharedPreferences("smooth_secure_v1", Context.MODE_PRIVATE)
+    // Synchronized: two threads on first use must not both generate a key,
+    // the second overwriting the alias and orphaning encrypted values.
+    @Synchronized
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
@@ -32,12 +35,13 @@ class KeystoreSecureStore(context: Context) : SecureStore {
         String(cipher.doFinal(ct), Charsets.UTF_8)
     } catch (_: Exception) { null } }
     override fun put(key: String, value: String?) {
-        if (value.isNullOrBlank()) { prefs.edit().remove(key).apply(); return }
+        if (value.isNullOrBlank()) { prefs.edit().remove(key).commit(); return }
         try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key())
             val out = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-            prefs.edit().putString(key, Base64.encodeToString(out, Base64.NO_WRAP)).apply()
+            // commit(): token/rotation writes must survive process death.
+            prefs.edit().putString(key, Base64.encodeToString(out, Base64.NO_WRAP)).commit()
         } catch (_: Exception) { /* never fall back to plaintext */ }
     }
     override fun clearAll() { prefs.edit().clear().apply() }

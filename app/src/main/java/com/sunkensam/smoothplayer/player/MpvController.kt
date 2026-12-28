@@ -290,9 +290,9 @@ class MpvController(
         currentHeaders = headers
         pendingSidecars = sidecarSubPaths
         return try {
-            if (!headers.isNullOrBlank()) {
-                MPVLib.setPropertyString("http-header-fields", headers)
-            }
+            // Always set (clearing when null): otherwise a previous Drive
+            // Bearer token / Cookie leaks to the next external stream.
+            MPVLib.setPropertyString("http-header-fields", headers ?: "")
             val target: String = when (uri.scheme) {
                 "content" -> {
                     pfd?.close()

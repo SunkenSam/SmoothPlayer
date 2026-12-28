@@ -90,6 +90,8 @@ fun DriveHostScreen(
     var matchTick by remember { mutableStateOf(0) }
 
     // Library assembly: parse on IO, match in background, refresh UI matches.
+    // Matching runs inside this effect (not a detached composition-scope
+    // launch) so restarts cancel stale runs instead of racing them.
     LaunchedEffect(index, settings.selectedFolders, matchTick) {
         val parsed = withContext(Dispatchers.Default) {
             DriveParser.parse(index, settings.selectedFolders, graph.overrides.all())
@@ -97,7 +99,7 @@ fun DriveHostScreen(
         groups = parsed.groups
         matches = withContext(Dispatchers.IO) { graph.matcher.matchesFor(parsed.groups) }
         if (parsed.groups.isNotEmpty()) {
-            scope.launch(Dispatchers.IO) {
+            withContext(Dispatchers.IO) {
                 graph.matcher.matchLibrary(parsed.groups)
                 val refreshed = graph.matcher.matchesFor(parsed.groups)
                 withContext(Dispatchers.Main) { matches = refreshed }

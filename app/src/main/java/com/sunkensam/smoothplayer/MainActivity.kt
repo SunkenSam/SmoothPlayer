@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
@@ -40,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -165,10 +167,37 @@ class MainActivity : ComponentActivity() {
                     downloadsList.filter { it.isActive }
                 }
                 val activeDownloadCount = activeItems.size
+                // Quantised to whole percent so progress ticks don't
+                // recompose the whole tree for sub-percent changes.
                 val downloadProgress = remember(activeItems) {
                     val total = activeItems.sumOf { it.sizeBytes }
                     val done = activeItems.sumOf { it.downloadedBytes }
-                    if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                    if (total > 0L) {
+                        ((done * 100L / total).toFloat() / 100f).coerceIn(0f, 1f)
+                    } else 0f
+                }
+
+                // YouTube-style download notification needs POST_NOTIFICATIONS
+                // on Android 13+; it was declared but never requested, so the
+                // notification was invisible. Ask once, when a download
+                // first becomes active; denial never blocks downloads.
+                var askedNotificationPermission by rememberSaveable { mutableStateOf(false) }
+                val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission(),
+                ) { }
+                LaunchedEffect(activeDownloadCount > 0) {
+                    if (activeDownloadCount > 0 && !askedNotificationPermission &&
+                        Build.VERSION.SDK_INT >= 33 &&
+                        ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        askedNotificationPermission = true
+                        notificationPermissionLauncher.launch(
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        )
+                    }
                 }
 
                 BackHandler(enabled = crashReportDialog != null) {
@@ -188,8 +217,12 @@ class MainActivity : ComponentActivity() {
                     AppRoute.Downloads -> "downloads"
                     AppRoute.StorageManager -> "storage_manager"
                     AppRoute.Search -> "search"
-                    is AppRoute.DriveDetail, AppRoute.DriveSettings, AppRoute.FolderPicker -> currentRoute.saveKey
-                    is AppRoute.Tab -> currentRoute.tab.name
+                    // One key for every Drive route: changing the key
+                    // disposed DriveHostScreen, cancelling scans/matching
+                    // and forcing a full rescan on every return.
+                    is AppRoute.DriveDetail, AppRoute.DriveSettings, AppRoute.FolderPicker -> "drive"
+                    is AppRoute.Tab ->
+                        if (currentRoute.tab == HomeTab.DRIVE) "drive" else currentRoute.tab.name
                     is AppRoute.Folder -> "folder:${currentRoute.key}"
                 }
 
