@@ -51,6 +51,8 @@ import com.sunkensam.smoothplayer.data.MediaItem
 import com.sunkensam.smoothplayer.data.drive.DriveGraph
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import com.sunkensam.smoothplayer.data.HomeTab
+import com.sunkensam.smoothplayer.ui.drive.DriveHostScreen
 import com.sunkensam.smoothplayer.ui.home.HomeScreen
 import com.sunkensam.smoothplayer.ui.home.HomeViewModel
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
@@ -102,7 +104,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             SmoothPlayerTheme {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
-                HomeScreen(
+                if (state.selectedTab == HomeTab.DRIVE) {
+                    DriveHostScreen(
+                        onPlayDriveFile = { fileId, title, label, queue ->
+                            launchDrivePlayer(fileId, title, label, queue)
+                        },
+                        onExit = { viewModel.selectTab(HomeTab.HOME) },
+                    )
+                } else HomeScreen(
                     state = state,
                     viewModel = viewModel,
                     onPlayItem = { item, fromStart ->
@@ -243,6 +252,7 @@ class MainActivity : ComponentActivity() {
         when {
             crashReportDialog != null -> crashReportDialog = null
             state.searchExpanded -> viewModel.toggleSearchExpanded(false)
+            state.selectedTab == HomeTab.DRIVE -> viewModel.selectTab(HomeTab.HOME)
             state.folderFilter != null -> viewModel.clearFolderFilter()
             else -> @Suppress("DEPRECATION") super.onBackPressed()
         }
@@ -264,6 +274,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun playHistoryEntry(entry: HistoryEntry, fromStart: Boolean) {
+        if (entry.uri.startsWith("drive:")) {
+            launchDrivePlayer(entry.uri.removePrefix("drive:"), entry.title, entry.folder, emptyList())
+            return
+        }
         val match = (viewModel.uiState.value.videos + viewModel.uiState.value.audios)
             .firstOrNull { it.uriString == entry.uri }
         launchPlayer(
@@ -299,6 +313,25 @@ class MainActivity : ComponentActivity() {
             )
         } catch (t: Throwable) {
             CrashStore.record(this, "MainActivity.launchPlayer", t, markPending = false)
+            crashReportDialog = CrashStore.getLastReport(this)
+        }
+    }
+
+    private fun launchDrivePlayer(fileId: String, title: String, label: String, queue: List<String>) {
+        try {
+            startActivity(
+                Intent(this, PlayerActivity::class.java).apply {
+                    action = Intent.ACTION_VIEW
+                    data = Uri.parse("drive:$fileId")
+                    putExtra("title", title)
+                    putExtra("folder", label)
+                    putExtra("is_video", true)
+                    putExtra("drive_file_id", fileId)
+                    putStringArrayListExtra("drive_queue", ArrayList(queue))
+                },
+            )
+        } catch (t: Throwable) {
+            CrashStore.record(this, "MainActivity.launchDrivePlayer", t, markPending = false)
             crashReportDialog = CrashStore.getLastReport(this)
         }
     }

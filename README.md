@@ -6,6 +6,13 @@ Smooth Player recreates a clean, modern video player experience on top of [libmp
 
 > Personal open-source project. Not affiliated with VLC / VideoLAN or with the MPV project.
 
+## ✨ What's New in v2.2.0
+
+- **Google Drive library** — sign in via your own folio-auth site (Client ID + sealed client, connection-code fallback), pick folders with the multi-select picker, recursive scan/index with dedupe.
+- **TMDB matching** — your own TMDB read token (write-only, stored encrypted), auto-match shows/movies, manual re-match sheet, explicit no-match, season-offset for absolute-numbered anime. Only titles in your selected folders are ever looked up.
+- **Drive home** — hero + Continue Watching + poster grid with search/sort/branch filter; series/movie detail pages with episode stills, missing-episode greying, Extras, split parts.
+- **Streaming + downloads** — play Drive files directly (Authorization header, 401 refresh/reload at position, sibling queue, subtitle sidecars), or download original quality with Wi-Fi-only toggle, range-resume, free-space + checksum checks. Unified `drive:fileId` history with local playback.
+
 ## ✨ What's New in v2.0.0
 
 - **Jetpack Compose Redesign** matching all three concepts with custom vector icons, centralized `#0D131B / #15171A / #1A2029 / #FF6A13` design tokens, and zero stock system dialogs or popups.

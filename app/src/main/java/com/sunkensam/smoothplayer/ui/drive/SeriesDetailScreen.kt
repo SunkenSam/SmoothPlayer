@@ -1,0 +1,736 @@
+package com.sunkensam.smoothplayer.ui.drive
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sunkensam.smoothplayer.data.MediaFormat
+import com.sunkensam.smoothplayer.data.drive.DownloadRecord
+import com.sunkensam.smoothplayer.data.drive.isDownloaded
+import com.sunkensam.smoothplayer.data.drive.label
+import com.sunkensam.smoothplayer.data.drive.progressFraction
+import com.sunkensam.smoothplayer.data.drive.DownloadState
+import com.sunkensam.smoothplayer.data.drive.DriveFileItem
+import com.sunkensam.smoothplayer.data.drive.DriveHistoryEntry
+import com.sunkensam.smoothplayer.data.drive.EpisodeSlot
+import com.sunkensam.smoothplayer.data.drive.ShowTitleGroup
+import com.sunkensam.smoothplayer.data.drive.TmdbEpisodeMeta
+import com.sunkensam.smoothplayer.data.drive.TmdbImages
+import com.sunkensam.smoothplayer.data.drive.TmdbMatch
+import com.sunkensam.smoothplayer.ui.components.RoundIconAction
+import com.sunkensam.smoothplayer.ui.components.SmoothChip
+import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
+import com.sunkensam.smoothplayer.ui.theme.SmoothColors
+import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
+
+private enum class SeriesTab(val label: String) { EPISODES("Episodes"), DETAILS("Details") }
+
+@Composable
+fun SeriesDetailScreen(
+    group: ShowTitleGroup,
+    match: TmdbMatch?,
+    episodeMeta: List<TmdbEpisodeMeta>,
+    filesById: Map<String, DriveFileItem>,
+    downloads: Map<String, DownloadRecord>,
+    historyByFileId: Map<String, DriveHistoryEntry>,
+    isSaved: Boolean,
+    onBack: () -> Unit,
+    onPlayFile: (String, String, String) -> Unit,
+    onDownloadFiles: (List<String>) -> Unit,
+    onMarkWatched: (List<String>, Boolean) -> Unit,
+    onToggleSaved: () -> Unit,
+    onReMatch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val title = driveDisplayTitle(group, match)
+    var tabName by rememberSaveable(group.groupKey) { mutableStateOf(SeriesTab.EPISODES.name) }
+    val tab = SeriesTab.values().firstOrNull { it.name == tabName } ?: SeriesTab.EPISODES
+    var selectedSeason by rememberSaveable(group.groupKey) {
+        mutableIntStateOf(group.seasonNumbers.firstOrNull() ?: 1)
+    }
+    // Keep the selection valid if the group changes under us.
+    val season = if (selectedSeason in group.seasonNumbers) {
+        selectedSeason
+    } else {
+        group.seasonNumbers.firstOrNull() ?: selectedSeason
+    }
+
+    val orderedSlots = remember(group) {
+        group.seasons.entries.sortedBy { it.key }
+            .flatMap { (_, slots) -> slots.sortedBy { it.episode } }
+    }
+    val resumeSlot = remember(orderedSlots, historyByFileId) {
+        orderedSlots.firstOrNull { slot ->
+            val entry = historyByFileId[slot.primaryFileId]
+            entry != null && !entry.finished && entry.positionMs > 0L
+        } ?: orderedSlots.firstOrNull { slot ->
+            historyByFileId[slot.primaryFileId]?.finished != true
+        } ?: orderedSlots.firstOrNull()
+    }
+    val allPrimaryIds = remember(orderedSlots) { orderedSlots.map { it.primaryFileId } }
+    val allWatched = allPrimaryIds.isNotEmpty() &&
+        allPrimaryIds.all { historyByFileId[it]?.finished == true }
+    val seasonSlots = remember(group, season) {
+        (group.seasons[season] ?: emptyList()).sortedBy { it.episode }
+    }
+    val seasonMeta = remember(episodeMeta, season) {
+        episodeMeta.filter { it.seasonNumber == season }
+            .associateBy { it.episodeNumber }
+    }
+    val episodeNumbers = remember(seasonSlots, seasonMeta) {
+        (seasonSlots.map { it.episode } + seasonMeta.keys).distinct().sorted()
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(SmoothColors.HomeBg),
+    ) {
+        item(key = "header") {
+            Column {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(240.dp),
+                ) {
+                    TmdbArtwork(
+                        url = TmdbImages.backdropUrl(match?.backdropPath)
+                            ?: TmdbImages.posterUrl(match?.posterPath),
+                        title = title,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(SmoothColors.OverlayDim, Color.Transparent, SmoothColors.HomeBg),
+                                ),
+                            ),
+                    )
+                    RoundIconAction(
+                        icon = SmoothIcons.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = onBack,
+                        background = SmoothColors.BadgeBg,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(SmoothDimens.SpaceMd),
+                    )
+                }
+                Column(modifier = Modifier.padding(horizontal = SmoothDimens.SpaceLg)) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        TmdbArtwork(
+                            url = TmdbImages.posterUrl(match?.posterPath),
+                            title = title,
+                            modifier = Modifier
+                                .width(92.dp)
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(SmoothDimens.CardRadius)),
+                        )
+                        Spacer(Modifier.width(SmoothDimens.SpaceMd))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                color = SmoothColors.TextMain,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            DriveBadge("Series", accent = true)
+                            val meta = driveMetaLine(
+                                listOf(
+                                    match?.year?.toString(),
+                                    driveRuntimeText(match?.runtimeMinutes)?.let { "$it / ep" },
+                                    group.seasonNumbers.size.takeIf { it > 0 }
+                                        ?.let { if (it == 1) "1 season" else "$it seasons" },
+                                    "${group.episodeCount} episodes",
+                                    driveRatingText(match?.rating)?.let { "TMDB $it" },
+                                ),
+                            )
+                            if (meta.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(meta, color = SmoothColors.TextSecondary, fontSize = 13.sp)
+                            }
+                            val genres = match?.genres.orEmpty().joinToString(", ")
+                            if (genres.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(genres, color = SmoothColors.TextSecondary, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                    match?.overview?.takeIf { it.isNotBlank() }?.let { overview ->
+                        Spacer(Modifier.height(SmoothDimens.SpaceMd))
+                        Text(
+                            text = overview,
+                            color = SmoothColors.TextSecondary,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                        )
+                    }
+                    Spacer(Modifier.height(SmoothDimens.SpaceLg))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val resume = resumeSlot
+                        DrivePrimaryButton(
+                            label = when {
+                                resume == null -> "No episodes"
+                                historyByFileId[resume.primaryFileId]
+                                    ?.let { !it.finished && it.positionMs > 0L } == true ->
+                                    "Resume ${driveEpisodeLabel(resume.season, resume.episode)}"
+                                else -> "Play ${driveEpisodeLabel(resume.season, resume.episode)}"
+                            },
+                            icon = SmoothIcons.Play,
+                            enabled = resume != null,
+                            onClick = {
+                                if (resume != null) {
+                                    onPlayFile(
+                                        resume.primaryFileId,
+                                        title,
+                                        driveEpisodeLabel(resume.season, resume.episode),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        DriveSecondaryButton(
+                            label = if (isSaved) "Saved" else "Save",
+                            icon = if (isSaved) SmoothIcons.BookmarkFilled else SmoothIcons.Bookmark,
+                            onClick = onToggleSaved,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SmoothChip(
+                            label = if (allWatched) "Mark all unwatched" else "Mark all watched",
+                            selected = allWatched,
+                            onClick = { onMarkWatched(allPrimaryIds, !allWatched) },
+                        )
+                        SmoothChip(
+                            label = "Download season",
+                            selected = false,
+                            onClick = { onDownloadFiles(seasonSlots.map { it.primaryFileId }) },
+                        )
+                        SmoothChip(
+                            label = "Re-match",
+                            selected = false,
+                            onClick = onReMatch,
+                        )
+                    }
+                    Spacer(Modifier.height(SmoothDimens.SpaceLg))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SeriesTab.values().forEach { option ->
+                            SmoothChip(
+                                label = option.label,
+                                selected = tab == option,
+                                onClick = { tabName = option.name },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(SmoothDimens.SpaceMd))
+                }
+            }
+        }
+
+        when (tab) {
+            SeriesTab.EPISODES -> {
+                if (group.seasonNumbers.size > 1 || episodeNumbers.isNotEmpty()) {
+                    item(key = "seasons") {
+                        Row(
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = SmoothDimens.SpaceLg),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            group.seasonNumbers.forEach { number ->
+                                SmoothChip(
+                                    label = if (number == 0) "Specials" else "Season $number",
+                                    selected = season == number,
+                                    onClick = { selectedSeason = number },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(SmoothDimens.SpaceMd))
+                    }
+                }
+                if (episodeNumbers.isEmpty()) {
+                    item(key = "no-episodes") {
+                        Text(
+                            text = "No episodes found in the selected folders for this season.",
+                            color = SmoothColors.TextSecondary,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(horizontal = SmoothDimens.SpaceLg),
+                        )
+                    }
+                }
+                items(episodeNumbers, key = { "ep-$season-$it" }) { episode ->
+                    val slot = seasonSlots.firstOrNull { it.episode == episode }
+                    val meta = seasonMeta[episode]
+                    Box(modifier = Modifier.padding(horizontal = SmoothDimens.SpaceLg)) {
+                        if (slot == null) {
+                            MissingEpisodeRow(season = season, episode = episode, meta = meta)
+                        } else {
+                            EpisodeRow(
+                                slot = slot,
+                                meta = meta,
+                                file = filesById[slot.primaryFileId],
+                                download = downloads[slot.primaryFileId],
+                                history = historyByFileId[slot.primaryFileId],
+                                onPlay = {
+                                    onPlayFile(
+                                        slot.primaryFileId,
+                                        title,
+                                        driveEpisodeLabel(slot.season, slot.episode),
+                                    )
+                                },
+                                onDownload = { onDownloadFiles(listOf(slot.primaryFileId)) },
+                                onToggleWatched = { watched ->
+                                    onMarkWatched(listOf(slot.primaryFileId), watched)
+                                },
+                            )
+                        }
+                    }
+                }
+                if (group.extraFileIds.isNotEmpty()) {
+                    item(key = "extras-title") {
+                        DriveSectionTitle(
+                            "Extras",
+                            modifier = Modifier.padding(
+                                start = SmoothDimens.SpaceLg,
+                                top = SmoothDimens.SpaceLg,
+                                bottom = SmoothDimens.SpaceMd,
+                            ),
+                        )
+                    }
+                    items(group.extraFileIds, key = { "extra-$it" }) { fileId ->
+                        Box(modifier = Modifier.padding(horizontal = SmoothDimens.SpaceLg)) {
+                            ExtraFileRow(
+                                fileId = fileId,
+                                file = filesById[fileId],
+                                download = downloads[fileId],
+                                history = historyByFileId[fileId],
+                                onPlay = { onPlayFile(fileId, title, "Extras") },
+                                onDownload = { onDownloadFiles(listOf(fileId)) },
+                            )
+                        }
+                    }
+                }
+                if (group.movieFileIds.isNotEmpty()) {
+                    item(key = "movies-title") {
+                        DriveSectionTitle(
+                            "Movies",
+                            modifier = Modifier.padding(
+                                start = SmoothDimens.SpaceLg,
+                                top = SmoothDimens.SpaceLg,
+                                bottom = SmoothDimens.SpaceMd,
+                            ),
+                        )
+                    }
+                    items(group.movieFileIds, key = { "movie-$it" }) { fileId ->
+                        Box(modifier = Modifier.padding(horizontal = SmoothDimens.SpaceLg)) {
+                            ExtraFileRow(
+                                fileId = fileId,
+                                file = filesById[fileId],
+                                download = downloads[fileId],
+                                history = historyByFileId[fileId],
+                                onPlay = { onPlayFile(fileId, title, "") },
+                                onDownload = { onDownloadFiles(listOf(fileId)) },
+                            )
+                        }
+                    }
+                }
+                if (group.unclassifiedFileIds.isNotEmpty()) {
+                    item(key = "unclassified-title") {
+                        DriveSectionTitle(
+                            "Unclassified",
+                            modifier = Modifier.padding(
+                                start = SmoothDimens.SpaceLg,
+                                top = SmoothDimens.SpaceLg,
+                                bottom = SmoothDimens.SpaceMd,
+                            ),
+                        )
+                    }
+                    items(group.unclassifiedFileIds, key = { "unclassified-$it" }) { fileId ->
+                        Box(modifier = Modifier.padding(horizontal = SmoothDimens.SpaceLg)) {
+                            ExtraFileRow(
+                                fileId = fileId,
+                                file = filesById[fileId],
+                                download = downloads[fileId],
+                                history = historyByFileId[fileId],
+                                onPlay = { onPlayFile(fileId, title, "") },
+                                onDownload = { onDownloadFiles(listOf(fileId)) },
+                            )
+                        }
+                    }
+                }
+            }
+            SeriesTab.DETAILS -> {
+                item(key = "details") {
+                    SeriesDetails(group = group, match = match, filesById = filesById)
+                }
+            }
+        }
+
+        item(key = "bottom-spacer") { Spacer(Modifier.height(SmoothDimens.Space2xl)) }
+    }
+}
+
+@Composable
+private fun EpisodeRow(
+    slot: EpisodeSlot,
+    meta: TmdbEpisodeMeta?,
+    file: DriveFileItem?,
+    download: DownloadRecord?,
+    history: DriveHistoryEntry?,
+    onPlay: () -> Unit,
+    onDownload: () -> Unit,
+    onToggleWatched: (Boolean) -> Unit,
+) {
+    val watched = history?.finished == true
+    val episodeTitle = meta?.name?.takeIf { it.isNotBlank() }
+        ?: file?.name?.takeIf { it.isNotBlank() }
+        ?: "Episode ${slot.episode}"
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp)
+            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
+            .background(SmoothColors.Card)
+            .clickable(onClick = onPlay)
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            TmdbArtwork(
+                url = TmdbImages.stillUrl(meta?.stillPath),
+                title = episodeTitle,
+                modifier = Modifier
+                    .width(112.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(10.dp)),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${driveEpisodeLabel(slot.season, slot.episode)}  •  $episodeTitle",
+                    color = SmoothColors.TextMain,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val metaLine = driveMetaLine(
+                    listOf(
+                        meta?.airDate?.takeIf { it.isNotBlank() },
+                        driveRuntimeText(meta?.runtimeMinutes)
+                            ?: file?.durationMs?.takeIf { it > 0L }
+                                ?.let { MediaFormat.formatDuration(it) },
+                        driveRatingText(meta?.rating)?.let { "TMDB $it" },
+                        file?.sizeBytes?.takeIf { it > 0L }
+                            ?.let { MediaFormat.formatSize(it) },
+                    ),
+                )
+                if (metaLine.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(metaLine, color = SmoothColors.TextSecondary, fontSize = 12.sp)
+                }
+                meta?.overview?.takeIf { it.isNotBlank() }?.let { overview ->
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = overview,
+                        color = SmoothColors.TextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (slot.variantFileIds.isNotEmpty()) {
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = "+${slot.variantFileIds.size} duplicate " +
+                            if (slot.variantFileIds.size == 1) "version" else "versions",
+                        color = SmoothColors.TextTertiary,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(if (watched) SmoothColors.Accent else SmoothColors.GlassFill)
+                        .border(
+                            1.dp,
+                            if (watched) SmoothColors.Accent else SmoothColors.GlassBorder,
+                            CircleShape,
+                        )
+                        .clickable { onToggleWatched(!watched) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        SmoothIcons.Check,
+                        contentDescription = if (watched) "Mark unwatched" else "Mark watched",
+                        tint = if (watched) SmoothColors.TextMain else SmoothColors.TextSecondary,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                DownloadStateChip(download = download, onDownload = onDownload)
+            }
+        }
+        if (history != null && !history.finished && history.positionMs > 0L) {
+            Spacer(Modifier.height(10.dp))
+            DriveProgressBar(history.progressFraction)
+        }
+        if (download?.state == DownloadState.DOWNLOADING) {
+            Spacer(Modifier.height(10.dp))
+            DriveProgressBar(download.progressFraction)
+        }
+    }
+}
+
+@Composable
+private fun MissingEpisodeRow(season: Int, episode: Int, meta: TmdbEpisodeMeta?) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp)
+            .alpha(0.55f)
+            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
+            .background(SmoothColors.Card)
+            .padding(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        TmdbArtwork(
+            url = TmdbImages.stillUrl(meta?.stillPath),
+            title = meta?.name ?: "Episode $episode",
+            modifier = Modifier
+                .width(112.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(10.dp)),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "${driveEpisodeLabel(season, episode)}  •  " +
+                    (meta?.name?.takeIf { it.isNotBlank() } ?: "Episode $episode"),
+                color = SmoothColors.TextSecondary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            DriveBadge("Not in Drive")
+            val metaLine = driveMetaLine(
+                listOf(
+                    meta?.airDate?.takeIf { it.isNotBlank() },
+                    driveRuntimeText(meta?.runtimeMinutes),
+                ),
+            )
+            if (metaLine.isNotBlank()) {
+                Spacer(Modifier.height(5.dp))
+                Text(metaLine, color = SmoothColors.TextTertiary, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DownloadStateChip(download: DownloadRecord?, onDownload: () -> Unit) {
+    val label = when {
+        download == null -> "Download"
+        download.isDownloaded -> "Downloaded"
+        download.state == DownloadState.DOWNLOADING ->
+            "${(download.progressFraction * 100).toInt()}%"
+        else -> download.state.label
+    }
+    val active = download?.isDownloaded == true
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (active) SmoothColors.AccentSoft else SmoothColors.GlassFill)
+            .border(
+                1.dp,
+                if (active) SmoothColors.AccentBorder else SmoothColors.GlassBorder,
+                CircleShape,
+            )
+            .clickable(enabled = download == null || download.state == DownloadState.FAILED) {
+                onDownload()
+            }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = label,
+            color = if (active) SmoothColors.Accent else SmoothColors.TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ExtraFileRow(
+    fileId: String,
+    file: DriveFileItem?,
+    download: DownloadRecord?,
+    history: DriveHistoryEntry?,
+    onPlay: () -> Unit,
+    onDownload: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp)
+            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
+            .background(SmoothColors.Card)
+            .clickable(onClick = onPlay)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            SmoothIcons.Video,
+            contentDescription = null,
+            tint = SmoothColors.Accent,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = file?.name?.takeIf { it.isNotBlank() } ?: fileId,
+                color = SmoothColors.TextMain,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val metaLine = driveMetaLine(
+                listOf(
+                    file?.durationMs?.takeIf { it > 0L }?.let { MediaFormat.formatDuration(it) },
+                    file?.sizeBytes?.takeIf { it > 0L }?.let { MediaFormat.formatSize(it) },
+                    if (history?.finished == true) "Watched" else null,
+                ),
+            )
+            if (metaLine.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(metaLine, color = SmoothColors.TextSecondary, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        DownloadStateChip(download = download, onDownload = onDownload)
+    }
+}
+
+@Composable
+private fun SeriesDetails(
+    group: ShowTitleGroup,
+    match: TmdbMatch?,
+    filesById: Map<String, DriveFileItem>,
+) {
+    val variantCount = group.seasons.values.sumOf { slots ->
+        slots.sumOf { it.variantFileIds.size }
+    }
+    Column(modifier = Modifier.padding(horizontal = SmoothDimens.SpaceLg)) {
+        match?.overview?.takeIf { it.isNotBlank() }?.let { overview ->
+            DriveSectionTitle("Overview")
+            Spacer(Modifier.height(8.dp))
+            Text(overview, color = SmoothColors.TextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+            Spacer(Modifier.height(SmoothDimens.SpaceLg))
+        }
+        DriveSectionTitle("Details")
+        Spacer(Modifier.height(SmoothDimens.SpaceMd))
+        DetailRow("Genres", match?.genres.orEmpty().joinToString(", "))
+        DetailRow("Status", match?.status.orEmpty())
+        DetailRow("First aired", match?.year?.toString().orEmpty())
+        DetailRow(
+            "TMDB rating",
+            driveMetaLine(
+                listOf(
+                    driveRatingText(match?.rating),
+                    match?.voteCount?.takeIf { it > 0 }?.let { "$it votes" },
+                ),
+            ),
+        )
+        DetailRow("Match", if (match?.tmdbId != null) "Matched on TMDB" else "No TMDB match")
+        Spacer(Modifier.height(SmoothDimens.SpaceLg))
+        DriveSectionTitle("In your Drive")
+        Spacer(Modifier.height(SmoothDimens.SpaceMd))
+        DetailRow("Episodes", group.episodeCount.toString())
+        DetailRow(
+            "Seasons",
+            group.seasonNumbers.joinToString(", ") { if (it == 0) "Specials" else it.toString() },
+        )
+        DetailRow("Total size", MediaFormat.formatSize(group.totalSizeBytes))
+        DetailRow("Folder branch", group.branch)
+        DetailRow("Duplicate versions", variantCount.toString())
+        DetailRow("Extras", group.extraFileIds.size.toString())
+        DetailRow("Movie files", group.movieFileIds.size.toString())
+        DetailRow("Unclassified files", group.unclassifiedFileIds.size.toString())
+        val knownFiles = libraryGroupFileIds(group).count { filesById.containsKey(it) }
+        if (knownFiles > 0) DetailRow("Files indexed", knownFiles.toString())
+    }
+}
+
+@Composable
+internal fun DetailRow(label: String, value: String) {
+    if (value.isBlank()) return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+    ) {
+        Text(
+            text = label,
+            color = SmoothColors.TextTertiary,
+            fontSize = 13.sp,
+            modifier = Modifier.width(150.dp),
+        )
+        Text(
+            text = value,
+            color = SmoothColors.TextMain,
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}

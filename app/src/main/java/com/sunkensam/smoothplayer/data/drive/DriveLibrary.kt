@@ -99,6 +99,18 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
         return out
     }
 
+    /** Folder browsing for the multi-select picker. parentId "root" = My Drive root.
+     *  Returns child folders only, deduped by id, name-sorted. */
+    suspend fun listFolders(parentId: String, ancestorSegments: List<String> = emptyList()): List<DriveFolderNode> =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val token = auth.accessToken() ?: throw IllegalStateException("Not signed in to Google Drive")
+            listFolder(token, parentId)
+                .filter { it.isFolder }
+                .distinctBy { it.fileId }
+                .sortedBy { it.name.lowercase() }
+                .map { DriveFolderNode(it.fileId, it.name, ancestorSegments) }
+        }
+
     override suspend fun streamRequest(fileId: String): StreamRequest? {
         val token = auth.accessToken() ?: return null
         return StreamRequest(

@@ -43,7 +43,7 @@ object CrashStore {
                 appendLine("Time: $ts")
                 appendLine("Where: $label")
                 appendLine()
-                append(sw.toString().take(8000))
+                append(redact(sw.toString()).take(8000))
             }
             context.applicationContext
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -53,6 +53,12 @@ object CrashStore {
                 .commit()
         } catch (_: Throwable) {}
     }
+
+    /** Never let credentials reach the shareable crash log. */
+    private fun redact(text: String): String = text
+        .replace(Regex("(?i)Bearer\\s+[A-Za-z0-9._\\-]+"), "Bearer <redacted>")
+        .replace(Regex("(?i)(Authorization\\s*[:=]\\s*)\\S+"), "$1<redacted>")
+        .replace(Regex("eyJ[A-Za-z0-9._\\-]{20,}"), "<redacted-token>")
 
     fun getLastReport(context: Context): String? {
         return try {

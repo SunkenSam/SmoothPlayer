@@ -84,7 +84,6 @@ interface PlayerScreenCallbacks {
     fun onDismissError()
 }
 
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun PlayerScreen(
     state: PlayerUiState,

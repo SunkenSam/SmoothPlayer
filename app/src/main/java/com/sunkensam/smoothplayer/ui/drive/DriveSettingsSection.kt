@@ -3,102 +3,567 @@ package com.sunkensam.smoothplayer.ui.drive
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sunkensam.smoothplayer.data.MediaFormat
 import com.sunkensam.smoothplayer.data.drive.DriveAuthState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sunkensam.smoothplayer.data.drive.DriveGraph
-import com.sunkensam.smoothplayer.ui.theme.SmoothColors
+import com.sunkensam.smoothplayer.data.drive.DriveSettings
 import kotlinx.coroutines.launch
+import com.sunkensam.smoothplayer.ui.components.SmoothToggle
+import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
+import com.sunkensam.smoothplayer.ui.theme.SmoothColors
+import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/** Minimal Drive/TMDB settings (data-layer slice). Full Drive UI is Anvil's. */
+
+/**
+ * Landed entry point (MediaActionSheet calls this no-arg form), wired to
+ * DriveGraph. Folder-picker navigation is supplied by the Drive tab
+ * wiring; until then Choose is inert here.
+ */
 @Composable
-fun DriveSettingsSection() {
+fun DriveSettingsSection(onOpenFolderPicker: () -> Unit = {}) {
     val context = LocalContext.current
     val graph = remember { DriveGraph.get(context) }
     val settings by graph.settingsStore.settings.collectAsStateWithLifecycle()
     val auth by graph.auth.state.collectAsStateWithLifecycle()
     val scan by graph.library.scanState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var clientId by remember { mutableStateOf("") }
-    var sealed by remember { mutableStateOf("") }
-    var tmdb by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    var folderId by remember { mutableStateOf("") }
-    var folderName by remember { mutableStateOf("") }
+    DriveSettingsSectionContent(
+        settings = settings,
+        authState = auth,
+        lastScanAtMs = scan.lastScanAtMs,
+        storageUsedBytes = graph.downloads.storageUsedBytes,
+        onSetClientId = { graph.settingsStore.setClientId(it) },
+        onSetSealedClient = { graph.settingsStore.setSealedClient(it) },
+        onSetTmdbToken = { graph.settingsStore.setTmdbToken(it) },
+        onClearTmdbToken = { graph.settingsStore.setTmdbToken(null) },
+        onWifiOnlyChange = { graph.settingsStore.setDownloadsWifiOnly(it) },
+        onOpenFolderPicker = onOpenFolderPicker,
+        onSignIn = {
+            graph.auth.buildSignInUrl()?.let { url ->
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }
+        },
+        onSubmitConnectionCode = { code ->
+            scope.launch { graph.auth.applyConnectionCode(code) }
+        },
+        onSignOut = { graph.auth.signOut() },
+    )
+}
 
-    Column(Modifier.fillMaxWidth()) {
-        Text("GOOGLE DRIVE & TMDB", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SmoothColors.Accent)
-        Spacer(Modifier.height(6.dp))
-        Text(when (val a = auth) {
-            is DriveAuthState.SignedIn -> "Signed in${a.email?.let { " as $it" } ?: ""}"
-            DriveAuthState.AwaitingConnectionCode -> "Waiting for connection code — paste it below"
-            DriveAuthState.RefreshFailed -> "Session refresh failed — check connection, will retry"
-            DriveAuthState.Expired -> "Session expired — sign in again"
-            is DriveAuthState.Error -> a.message
-            else -> "Not signed in"
-        }, fontSize = 13.sp, color = SmoothColors.TextSecondary)
-        Text("Paste the same Client ID + sealed client from Folio Settings once. " +
-            "TMDB token is write-only${if (settings.hasTmdbToken) " (saved)" else ""}.",
-            fontSize = 11.sp, color = SmoothColors.TextTertiary)
-        Spacer(Modifier.height(8.dp))
-        Field("Google Client ID${if (settings.hasClientId) " (saved)" else ""}", clientId) { clientId = it }
-        Field("Sealed client${if (settings.hasSealedClient) " (saved)" else ""}", sealed, secret = true) { sealed = it }
-        Field("TMDB API token", tmdb, secret = true) { tmdb = it }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Save") {
-                if (clientId.isNotBlank()) graph.settingsStore.setClientId(clientId)
-                if (sealed.isNotBlank()) graph.settingsStore.setSealedClient(sealed)
-                if (tmdb.isNotBlank()) graph.settingsStore.setTmdbToken(tmdb)
-                clientId = ""; sealed = ""; tmdb = ""
+/**
+ * Drive settings UI only: sign-in, token storage and scanning are owned by
+ * the caller. The TMDB token field is write-only — it is never prefilled and
+ * is cleared as soon as it is saved.
+ */
+@Composable
+fun DriveSettingsSectionContent(
+    settings: DriveSettings,
+    authState: DriveAuthState,
+    lastScanAtMs: Long = 0L,
+    storageUsedBytes: Long = 0L,
+    onSetClientId: (String) -> Unit = {},
+    onSetSealedClient: (String) -> Unit = {},
+    onSetTmdbToken: (String) -> Unit,
+    onClearTmdbToken: () -> Unit,
+    onWifiOnlyChange: (Boolean) -> Unit,
+    onOpenFolderPicker: () -> Unit,
+    onSignIn: () -> Unit,
+    onSubmitConnectionCode: (String) -> Unit,
+    onSignOut: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(SmoothDimens.SpaceMd),
+    ) {
+        DriveSectionTitle("Google Drive")
+        SettingsCard {
+            AuthStateContent(
+                authState = authState,
+                onSignIn = onSignIn,
+                onSubmitConnectionCode = onSubmitConnectionCode,
+                onSignOut = onSignOut,
+            )
+            Spacer(Modifier.height(SmoothDimens.SpaceMd))
+            SettingsDivider()
+            Spacer(Modifier.height(SmoothDimens.SpaceMd))
+            CredentialContent(
+                hasClientId = settings.hasClientId,
+                hasSealedClient = settings.hasSealedClient,
+                onSetClientId = onSetClientId,
+                onSetSealedClient = onSetSealedClient,
+            )
+            Spacer(Modifier.height(SmoothDimens.SpaceMd))
+            SettingsDivider()
+            Spacer(Modifier.height(SmoothDimens.SpaceMd))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Library folders",
+                        color = SmoothColors.TextMain,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = if (settings.selectedFolders.isEmpty()) {
+                            "No folders selected. Only folders you pick are scanned " +
+                                "(recursively) and shown."
+                        } else {
+                            settings.selectedFolders.joinToString(", ") { it.name }
+                        },
+                        color = SmoothColors.TextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                DriveSecondaryButton(
+                    label = "Choose",
+                    icon = SmoothIcons.Folder,
+                    onClick = onOpenFolderPicker,
+                )
             }
-            Pill("Sign in with Google") {
-                graph.auth.buildSignInUrl()?.let { url ->
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-            }
-            Pill("Sign out") { graph.auth.signOut() }
+            Spacer(Modifier.height(SmoothDimens.SpaceMd))
+            DetailRow(
+                label = "Last scan",
+                value = if (lastScanAtMs > 0L) {
+                    SimpleDateFormat("d MMM yyyy, h:mm a", Locale.US)
+                        .format(Date(lastScanAtMs))
+                } else {
+                    "Never"
+                },
+            )
         }
-        Spacer(Modifier.height(8.dp))
-        Field("Connection code (if sign-in doesn't return automatically)", code) { code = it }
-        Pill("Apply connection code") { scope.launch { if (graph.auth.applyConnectionCode(code)) code = "" } }
-        Spacer(Modifier.height(10.dp))
-        Text("Selected folders: ${settings.selectedFolders.joinToString { it.name }.ifBlank { "none yet" }}",
-            fontSize = 12.sp, color = SmoothColors.TextSecondary)
-        Field("Folder name", folderName) { folderName = it }
-        Field("Folder ID (from Drive URL)", folderId) { folderId = it }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Add folder") {
-                if (folderId.isNotBlank()) {
-                    graph.settingsStore.setSelectedFolders(settings.selectedFolders +
-                        com.sunkensam.smoothplayer.data.drive.SelectedFolder(folderId.trim(), folderName.ifBlank { folderId.trim() }))
-                    folderId = ""; folderName = "" }
-            }
-            Pill("Scan Drive") { scope.launch { graph.library.scan(force = true) } }
+
+        DriveSectionTitle("TMDB artwork & metadata")
+        SettingsCard {
+            TmdbTokenContent(
+                hasTmdbToken = settings.hasTmdbToken,
+                onSetTmdbToken = onSetTmdbToken,
+                onClearTmdbToken = onClearTmdbToken,
+            )
         }
-        Text("Scan: ${scan.phase} • ${scan.filesFound} files • ${scan.foldersScanned} folders" +
-            (scan.error?.let { " • $it" } ?: ""), fontSize = 11.sp, color = SmoothColors.TextTertiary)
-        Spacer(Modifier.height(8.dp))
+
+        DriveSectionTitle("Downloads")
+        SettingsCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Wi-Fi only downloads",
+                        color = SmoothColors.TextMain,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "Pause offline downloads on mobile data. " +
+                            "Streaming is unaffected.",
+                        color = SmoothColors.TextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                SmoothToggle(
+                    checked = settings.downloadsWifiOnly,
+                    onCheckedChange = onWifiOnlyChange,
+                )
+            }
+            Spacer(Modifier.height(SmoothDimens.SpaceMd))
+            SettingsDivider()
+            Spacer(Modifier.height(SmoothDimens.SpaceMd))
+            DetailRow(
+                label = "Storage used",
+                value = MediaFormat.formatSize(storageUsedBytes).ifBlank { "0 B" },
+            )
+        }
     }
 }
 
-@Composable private fun Field(label: String, value: String, secret: Boolean = false, onChange: (String) -> Unit) {
-    OutlinedTextField(value, onChange, label = { Text(label, fontSize = 12.sp) },
-        singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
+@Composable
+private fun SettingsCard(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
+            .background(SmoothColors.Card)
+            .border(1.dp, SmoothColors.Divider, RoundedCornerShape(SmoothDimens.CardRadius))
+            .padding(SmoothDimens.SpaceLg),
+    ) {
+        content()
+    }
 }
-@Composable private fun Pill(text: String, onClick: () -> Unit) {
-    Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = SmoothColors.TextMain,
-        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(SmoothColors.GlassFill)
-            .clickable { onClick() }.padding(horizontal = 14.dp, vertical = 9.dp))
+
+@Composable
+private fun SettingsDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(0.75.dp)
+            .background(SmoothColors.Divider),
+    )
 }
+
+@Composable
+private fun AuthStateContent(
+    authState: DriveAuthState,
+    onSignIn: () -> Unit,
+    onSubmitConnectionCode: (String) -> Unit,
+    onSignOut: () -> Unit,
+) {
+    var connectionCode by remember { mutableStateOf("") }
+
+    val (status, detail) = when (authState) {
+        DriveAuthState.SignedOut ->
+            "Not signed in" to "Sign in to browse and stream from your Drive folders."
+        DriveAuthState.SigningIn ->
+            "Waiting for sign-in" to "Finish signing in, then come back here."
+        DriveAuthState.AwaitingConnectionCode ->
+            "Enter connection code" to
+                "Paste the connection code from the sign-in page to finish linking Drive."
+        is DriveAuthState.SignedIn ->
+            "Signed in" to "Drive is connected. Your selected folders stay in sync."
+        DriveAuthState.Expired ->
+            "Session expired" to
+                "Sign in again to keep streaming. Downloads and your library stay available."
+        DriveAuthState.RefreshFailed ->
+            "Refresh failed" to "Check your connection — sign-in will retry automatically."
+        is DriveAuthState.Error ->
+            "Sign-in error" to authState.message
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(
+                    if (authState is DriveAuthState.SignedIn) {
+                        SmoothColors.AccentSoft
+                    } else {
+                        SmoothColors.GlassFill
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (authState == DriveAuthState.SigningIn) {
+                CircularProgressIndicator(
+                    color = SmoothColors.Accent,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(20.dp),
+                )
+            } else {
+                Icon(
+                    imageVector = if (authState is DriveAuthState.SignedIn) {
+                        SmoothIcons.Check
+                    } else {
+                        SmoothIcons.Person
+                    },
+                    contentDescription = null,
+                    tint = if (authState is DriveAuthState.SignedIn) {
+                        SmoothColors.Accent
+                    } else {
+                        SmoothColors.TextSecondary
+                    },
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = status,
+                color = SmoothColors.TextMain,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = detail,
+                color = SmoothColors.TextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
+        }
+    }
+
+    Spacer(Modifier.height(SmoothDimens.SpaceMd))
+    when (authState) {
+        DriveAuthState.SignedOut -> DrivePrimaryButton(
+            label = "Sign in to Drive",
+            onClick = onSignIn,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        DriveAuthState.SigningIn -> DriveSecondaryButton(
+            label = "Try sign-in again",
+            icon = SmoothIcons.Refresh,
+            onClick = onSignIn,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        DriveAuthState.AwaitingConnectionCode -> {
+            OutlinedTextField(
+                value = connectionCode,
+                onValueChange = { connectionCode = it },
+                placeholder = { Text("Connection code", color = SmoothColors.TextTertiary) },
+                singleLine = true,
+                shape = RoundedCornerShape(SmoothDimens.CardRadius),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        val code = connectionCode.trim()
+                        if (code.isNotEmpty()) {
+                            connectionCode = ""
+                            onSubmitConnectionCode(code)
+                        }
+                    },
+                ),
+                colors = settingsFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            DrivePrimaryButton(
+                label = "Connect",
+                enabled = connectionCode.isNotBlank(),
+                onClick = {
+                    val code = connectionCode.trim()
+                    if (code.isNotEmpty()) {
+                        connectionCode = ""
+                        onSubmitConnectionCode(code)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        is DriveAuthState.SignedIn -> DriveSecondaryButton(
+            label = "Sign out",
+            onClick = onSignOut,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        DriveAuthState.Expired -> {
+            DrivePrimaryButton(
+                label = "Sign in again",
+                onClick = onSignIn,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            DriveSecondaryButton(
+                label = "Sign out",
+                onClick = onSignOut,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        DriveAuthState.RefreshFailed, is DriveAuthState.Error -> DrivePrimaryButton(
+            label = "Sign in to Drive",
+            onClick = onSignIn,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun CredentialContent(
+    hasClientId: Boolean,
+    hasSealedClient: Boolean,
+    onSetClientId: (String) -> Unit,
+    onSetSealedClient: (String) -> Unit,
+) {
+    // Same Client ID + sealed client as Folio Settings, pasted once.
+    // Write-only fields, cleared on save; values live in SecureStore.
+    var clientId by remember { mutableStateOf("") }
+    var sealed by remember { mutableStateOf("") }
+    Text(
+        text = "Folio credentials" +
+            if (hasClientId && hasSealedClient) " (saved)" else "",
+        color = SmoothColors.TextMain,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    Spacer(Modifier.height(3.dp))
+    Text(
+        text = "Paste the same Client ID and sealed client from Folio Settings once.",
+        color = SmoothColors.TextSecondary,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+    )
+    Spacer(Modifier.height(10.dp))
+    OutlinedTextField(
+        value = clientId,
+        onValueChange = { clientId = it },
+        placeholder = { Text("Google Client ID", color = SmoothColors.TextTertiary) },
+        singleLine = true,
+        shape = RoundedCornerShape(SmoothDimens.CardRadius),
+        colors = settingsFieldColors(),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(
+        value = sealed,
+        onValueChange = { sealed = it },
+        placeholder = { Text("Sealed client", color = SmoothColors.TextTertiary) },
+        singleLine = true,
+        shape = RoundedCornerShape(SmoothDimens.CardRadius),
+        visualTransformation = PasswordVisualTransformation(),
+        colors = settingsFieldColors(),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(10.dp))
+    DrivePrimaryButton(
+        label = "Save credentials",
+        enabled = clientId.isNotBlank() || sealed.isNotBlank(),
+        onClick = {
+            if (clientId.isNotBlank()) onSetClientId(clientId.trim())
+            if (sealed.isNotBlank()) onSetSealedClient(sealed.trim())
+            clientId = ""
+            sealed = ""
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun TmdbTokenContent(
+    hasTmdbToken: Boolean,
+    onSetTmdbToken: (String) -> Unit,
+    onClearTmdbToken: () -> Unit,
+) {
+    // Write-only: never prefilled from storage, cleared on save.
+    var tokenInput by remember { mutableStateOf("") }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            imageVector = SmoothIcons.Lock,
+            contentDescription = null,
+            tint = if (hasTmdbToken) SmoothColors.Accent else SmoothColors.TextSecondary,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (hasTmdbToken) "TMDB token saved" else "No TMDB token",
+                color = SmoothColors.TextMain,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = if (hasTmdbToken) {
+                    "Posters, backdrops and episode details are on. " +
+                        "Paste a new token below to replace it."
+                } else {
+                    "Add your TMDB read-access token for posters, backdrops " +
+                        "and episode details. It is stored securely on this device."
+                },
+                color = SmoothColors.TextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
+        }
+        if (hasTmdbToken) {
+            Spacer(Modifier.width(8.dp))
+            DriveBadge("Saved", accent = true)
+        }
+    }
+    Spacer(Modifier.height(SmoothDimens.SpaceMd))
+    OutlinedTextField(
+        value = tokenInput,
+        onValueChange = { tokenInput = it },
+        placeholder = {
+            Text(
+                if (hasTmdbToken) "Paste a new TMDB token" else "Paste TMDB read-access token",
+                color = SmoothColors.TextTertiary,
+            )
+        },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        shape = RoundedCornerShape(SmoothDimens.CardRadius),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(
+            onDone = {
+                val token = tokenInput.trim()
+                if (token.isNotEmpty()) {
+                    tokenInput = ""
+                    onSetTmdbToken(token)
+                }
+            },
+        ),
+        colors = settingsFieldColors(),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(10.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        DrivePrimaryButton(
+            label = "Save token",
+            enabled = tokenInput.isNotBlank(),
+            onClick = {
+                val token = tokenInput.trim()
+                if (token.isNotEmpty()) {
+                    tokenInput = ""
+                    onSetTmdbToken(token)
+                }
+            },
+            modifier = Modifier.weight(1f),
+        )
+        if (hasTmdbToken) {
+            DriveSecondaryButton(
+                label = "Clear",
+                icon = SmoothIcons.Delete,
+                onClick = {
+                    tokenInput = ""
+                    onClearTmdbToken()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun settingsFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = SmoothColors.TextMain,
+    unfocusedTextColor = SmoothColors.TextMain,
+    focusedBorderColor = SmoothColors.Accent,
+    unfocusedBorderColor = SmoothColors.GlassBorder,
+    focusedContainerColor = SmoothColors.CardElevated,
+    unfocusedContainerColor = SmoothColors.CardElevated,
+    cursorColor = SmoothColors.Accent,
+)

@@ -225,6 +225,7 @@ fun HomeScreen(
                             state.selectedTab == HomeTab.VIDEOS -> "Videos"
                             state.selectedTab == HomeTab.AUDIO -> "Audio"
                             state.selectedTab == HomeTab.FOLDERS -> "Folders"
+                            state.selectedTab == HomeTab.DRIVE -> "Drive"
                             else -> "Recent"
                         },
                         fontSize = 22.sp,
@@ -1185,6 +1186,7 @@ private fun FloatingBottomNav(
         Triple(HomeTab.AUDIO, "Audio", SmoothIcons.Audio),
         Triple(HomeTab.FOLDERS, "Folders", SmoothIcons.Folder),
         Triple(HomeTab.RECENT, "Recent", SmoothIcons.History),
+        Triple(HomeTab.DRIVE, "Drive", SmoothIcons.Folder),
     )
     Row(
         modifier = modifier

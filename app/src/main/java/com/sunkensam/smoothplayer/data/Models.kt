@@ -87,6 +87,7 @@ enum class HomeTab(val label: String) {
     AUDIO("Audio"),
     FOLDERS("Folders"),
     RECENT("Recent"),
+    DRIVE("Drive"),
 }
 
 enum class SortMode(val label: String) {

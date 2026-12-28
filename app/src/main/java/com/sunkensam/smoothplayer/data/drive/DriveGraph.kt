@@ -19,9 +19,12 @@ class DriveGraph(context: Context) {
     val secure: SecureStore = KeystoreSecureStore(context)
     val auth = FolioAuth(context, secure)
     val settingsStore = DriveSettingsStoreImpl(context, secure, auth)
-    val library: DriveLibrarySource = DriveLibrary(context, auth) { settingsStore.settings.value }
+    val library: DriveLibrary = DriveLibrary(context, auth) { settingsStore.settings.value }
     val overrides: OverrideStore = FileOverrideStore(context)
     val tmdbCache: TmdbCacheStore = FileTmdbCacheStore(context)
+    val downloads: DriveDownloadEngine = DriveDownloadEngine(context, library)
+    val tmdbClient = TmdbClient(secure)
+    val matcher = TmdbMatcher(tmdbClient, tmdbCache, overrides, JsonTmdbSeasonStore(context))
     companion object {
         @Volatile private var instance: DriveGraph? = null
         fun get(context: Context): DriveGraph = instance ?: synchronized(this) {
