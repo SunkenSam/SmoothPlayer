@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -84,6 +85,7 @@ interface PlayerScreenCallbacks {
     fun onDismissError()
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun PlayerScreen(
     state: PlayerUiState,
