@@ -337,18 +337,13 @@ private fun AuthStateContent(
             onClick = onSignIn,
             modifier = Modifier.fillMaxWidth(),
         )
-        DriveAuthState.SigningIn -> DriveSecondaryButton(
-            label = "Try sign-in again",
-            icon = SmoothIcons.Refresh,
-            onClick = onSignIn,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        DriveAuthState.AwaitingConnectionCode -> {
+        DriveAuthState.SigningIn, DriveAuthState.AwaitingConnectionCode -> {
             OutlinedTextField(
                 value = connectionCode,
                 onValueChange = { connectionCode = it },
-                placeholder = { Text("Connection code", color = SmoothColors.TextTertiary) },
-                singleLine = true,
+                placeholder = { Text("Paste connection code here", color = SmoothColors.TextTertiary) },
+                singleLine = false,
+                maxLines = 4,
                 shape = RoundedCornerShape(SmoothDimens.CardRadius),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(
@@ -374,6 +369,13 @@ private fun AuthStateContent(
                         onSubmitConnectionCode(code)
                     }
                 },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            DriveSecondaryButton(
+                label = "Try sign-in again",
+                icon = SmoothIcons.Refresh,
+                onClick = onSignIn,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
