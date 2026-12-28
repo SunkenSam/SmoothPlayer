@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,8 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,8 +50,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sunkensam.smoothplayer.data.HomeTab
 import com.sunkensam.smoothplayer.data.MediaFormat
 import com.sunkensam.smoothplayer.data.drive.DownloadRecord
 import com.sunkensam.smoothplayer.data.drive.isDownloaded
@@ -69,6 +70,7 @@ import com.sunkensam.smoothplayer.data.drive.TmdbImages
 import com.sunkensam.smoothplayer.data.drive.TmdbMatch
 import com.sunkensam.smoothplayer.ui.components.RoundIconAction
 import com.sunkensam.smoothplayer.ui.components.SmoothChip
+import com.sunkensam.smoothplayer.ui.components.SmoothTopBar
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
@@ -131,6 +133,7 @@ internal fun TmdbArtwork(
     title: String,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
 ) {
     val bitmap by produceState<Bitmap?>(
         initialValue = url?.let { TmdbBitmapCache.get(it) },
@@ -148,6 +151,7 @@ internal fun TmdbArtwork(
                 bitmap = loaded.asImageBitmap(),
                 contentDescription = title,
                 contentScale = contentScale,
+                alignment = alignment,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -380,9 +384,11 @@ fun DriveHomeScreen(
     onOpenFolderPicker: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit = {},
+    onSelectTab: (HomeTab) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var sortName by rememberSaveable { mutableStateOf(DriveSort.AZ.name) }
     var branch by rememberSaveable { mutableStateOf("") }
     val sort = remember(sortName) {
@@ -392,13 +398,26 @@ fun DriveHomeScreen(
     val branches = remember(groups) {
         groups.map { it.branch }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val hero = remember(groups, matches) {
-        groups.firstOrNull { !matches[it.groupKey]?.backdropPath.isNullOrBlank() }
-            ?: groups.firstOrNull()
-    }
     val continueWatching = remember(history) {
         history.filter { !it.finished && it.positionMs > 0L }
             .sortedByDescending { it.lastPlayedAtMs }
+    }
+    // Hero shows exactly one title: the single most recent in-progress
+    // (currently watching) Drive title. Only when nothing is in progress
+    // does it fall back to a featured title with backdrop artwork.
+    val heroEntry = remember(continueWatching, groups) {
+        continueWatching.firstOrNull { entry ->
+            groups.any { it.groupKey == entry.groupKey }
+        }
+    }
+    val hero = remember(groups, matches, heroEntry) {
+        heroEntry?.let { entry -> groups.firstOrNull { it.groupKey == entry.groupKey } }
+            ?: groups.firstOrNull { !matches[it.groupKey]?.backdropPath.isNullOrBlank() }
+            ?: groups.firstOrNull()
+    }
+    val activeDownloads = downloads.values.count {
+        it.state == com.sunkensam.smoothplayer.data.drive.DownloadState.DOWNLOADING ||
+            it.state == com.sunkensam.smoothplayer.data.drive.DownloadState.QUEUED
     }
     val visible = remember(groups, matches, query, sort, branch) {
         val q = query.trim().lowercase(Locale.US)
@@ -423,14 +442,48 @@ fun DriveHomeScreen(
         }
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(140.dp),
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(SmoothColors.HomeBg),
+    ) {
+        val isTablet = maxWidth >= 900.dp
+        val sidePad = if (isTablet) 36.dp else 16.dp
+        // Hero banner height: was a fixed 230.dp, which dominated tablet
+        // landscape and pushed Continue Watching down.
+        val heroHeight = if (isTablet) 180.dp else 160.dp
+        Column(Modifier.fillMaxSize()) {
+            // Same top interface line as Home/Recent: Smooth logo +
+            // wordmark, pill navigation (Drive active), search/bell/profile.
+            // Search expands into the Drive library search; the bell opens
+            // Downloads (badge = active downloads); profile opens Drive
+            // settings. Folder/settings/downloads also stay in the
+            // Drive Library row below.
+            SmoothTopBar(
+                selectedTab = HomeTab.DRIVE,
+                isTablet = isTablet,
+                sidePad = sidePad,
+                hasHeroBehind = false,
+                searchExpanded = searchExpanded,
+                searchQuery = query,
+                searchPlaceholder = "Search your library",
+                showBellBadge = activeDownloads > 0,
+                onSelectTab = onSelectTab,
+                onToggleSearch = { expanded ->
+                    searchExpanded = expanded
+                    if (!expanded) query = ""
+                },
+                onSearchChange = { query = it },
+                onBellClick = onOpenDownloads,
+                onSettingsClick = onOpenSettings,
+                modifier = Modifier.fillMaxWidth(),
+            )
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(140.dp),
+        modifier = Modifier.weight(1f),
         contentPadding = PaddingValues(
-            start = SmoothDimens.SpaceLg,
-            end = SmoothDimens.SpaceLg,
+            start = sidePad,
+            end = sidePad,
             top = SmoothDimens.SpaceMd,
             bottom = SmoothDimens.Space2xl,
         ),
@@ -443,7 +496,7 @@ fun DriveHomeScreen(
                     Text(
                         text = "Drive Library",
                         color = SmoothColors.TextMain,
-                        fontSize = 24.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
@@ -454,10 +507,6 @@ fun DriveHomeScreen(
                             onClick = onOpenDownloads,
                             background = SmoothColors.GlassFill,
                         )
-                        val activeDownloads = downloads.values.count {
-                            it.state == com.sunkensam.smoothplayer.data.drive.DownloadState.DOWNLOADING ||
-                                it.state == com.sunkensam.smoothplayer.data.drive.DownloadState.QUEUED
-                        }
                         if (activeDownloads > 0) {
                             Box(
                                 modifier = Modifier
@@ -540,7 +589,21 @@ fun DriveHomeScreen(
                     DriveHero(
                         group = hero,
                         match = matches[hero.groupKey],
-                        onClick = { onOpenGroup(hero) },
+                        entry = heroEntry,
+                        height = heroHeight,
+                        onClick = {
+                            val entry = heroEntry
+                            if (entry != null) {
+                                onPlayFile(entry.fileId, entry.title, entry.episodeLabel)
+                            } else {
+                                onOpenGroup(hero)
+                            }
+                        },
+                        onOpenDetails = if (heroEntry != null) {
+                            { onOpenGroup(hero) }
+                        } else {
+                            null
+                        },
                     )
                 }
             }
@@ -570,39 +633,6 @@ fun DriveHomeScreen(
 
             item(key = "controls", span = { GridItemSpan(maxLineSpan) }) {
                 Column {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = { Text("Search your library", color = SmoothColors.TextTertiary) },
-                        leadingIcon = {
-                            Icon(SmoothIcons.Search, contentDescription = null, tint = SmoothColors.TextSecondary)
-                        },
-                        trailingIcon = if (query.isNotEmpty()) {
-                            {
-                                RoundIconAction(
-                                    icon = SmoothIcons.Close,
-                                    contentDescription = "Clear search",
-                                    onClick = { query = "" },
-                                    size = 36.dp,
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        singleLine = true,
-                        shape = CircleShape,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = SmoothColors.TextMain,
-                            unfocusedTextColor = SmoothColors.TextMain,
-                            focusedBorderColor = SmoothColors.Accent,
-                            unfocusedBorderColor = SmoothColors.GlassBorder,
-                            focusedContainerColor = SmoothColors.Card,
-                            unfocusedContainerColor = SmoothColors.Card,
-                            cursorColor = SmoothColors.Accent,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(SmoothDimens.SpaceMd))
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -662,15 +692,24 @@ fun DriveHomeScreen(
             }
         }
     }
+        }
+    }
 }
 
 @Composable
-private fun DriveHero(group: LibraryTitleGroup, match: TmdbMatch?, onClick: () -> Unit) {
+private fun DriveHero(
+    group: LibraryTitleGroup,
+    match: TmdbMatch?,
+    entry: DriveHistoryEntry?,
+    height: Dp,
+    onClick: () -> Unit,
+    onOpenDetails: (() -> Unit)? = null,
+) {
     val title = driveDisplayTitle(group, match)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(230.dp)
+            .height(height)
             .clip(RoundedCornerShape(SmoothDimens.GlassRadius))
             .clickable(onClick = onClick),
     ) {
@@ -679,6 +718,9 @@ private fun DriveHero(group: LibraryTitleGroup, match: TmdbMatch?, onClick: () -
                 ?: TmdbImages.posterUrl(match?.posterPath),
             title = title,
             modifier = Modifier.fillMaxSize(),
+            // Short wide banner: crop from the top so faces/heads in the
+            // backdrop are not cut off by a center crop.
+            alignment = Alignment.TopCenter,
         )
         Box(
             modifier = Modifier
@@ -694,18 +736,29 @@ private fun DriveHero(group: LibraryTitleGroup, match: TmdbMatch?, onClick: () -
                 .align(Alignment.BottomStart)
                 .padding(SmoothDimens.SpaceLg),
         ) {
-            DriveBadge(if (group is ShowTitleGroup) "Series" else "Movie", accent = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (entry != null) {
+                    DriveBadge("Continue Watching", accent = true)
+                }
+                DriveBadge(if (group is ShowTitleGroup) "Series" else "Movie", accent = entry == null)
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 text = title,
                 color = SmoothColors.TextMain,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             val meta = driveMetaLine(
                 listOf(
+                    entry?.episodeLabel?.takeIf { it.isNotBlank() },
+                    entry?.let {
+                        MediaFormat.formatDuration(it.remainingMs)
+                            .takeIf { remaining -> remaining.isNotBlank() }
+                            ?.let { remaining -> "$remaining left" }
+                    },
                     match?.year?.toString() ?: (group as? MovieLibraryGroup)?.year?.toString(),
                     driveRatingText(match?.rating)?.let { "TMDB $it" },
                     match?.genres?.take(2)?.joinToString(", ")?.takeIf { it.isNotBlank() },
@@ -714,6 +767,41 @@ private fun DriveHero(group: LibraryTitleGroup, match: TmdbMatch?, onClick: () -
             if (meta.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(meta, color = SmoothColors.TextSecondary, fontSize = 13.sp, maxLines = 1)
+            }
+            if (entry != null) {
+                Spacer(Modifier.height(8.dp))
+                DriveProgressBar(
+                    fraction = entry.progressFraction,
+                    modifier = Modifier.width(220.dp),
+                )
+            }
+        }
+        if (entry != null) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(SmoothDimens.SpaceLg),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (onOpenDetails != null) {
+                    DriveSecondaryButton(label = "Details", onClick = onOpenDetails)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(SmoothColors.Accent)
+                        .clickable(onClick = onClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        SmoothIcons.Play,
+                        contentDescription = "Resume $title",
+                        tint = SmoothColors.TextMain,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
             }
         }
     }

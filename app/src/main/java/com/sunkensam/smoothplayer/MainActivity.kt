@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
                             launchDrivePlayer(fileId, title, label, queue)
                         },
                         onExit = { viewModel.selectTab(HomeTab.HOME) },
+                        onSelectTab = { viewModel.selectTab(it) },
                     )
                 } else HomeScreen(
                     state = state,

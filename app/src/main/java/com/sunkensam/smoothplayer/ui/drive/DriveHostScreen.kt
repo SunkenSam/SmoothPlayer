@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sunkensam.smoothplayer.SmoothPlayerApp
+import com.sunkensam.smoothplayer.data.HomeTab
 import com.sunkensam.smoothplayer.data.drive.DriveFolderNode
 import com.sunkensam.smoothplayer.data.drive.DriveGraph
 import com.sunkensam.smoothplayer.data.drive.DriveHistory
@@ -53,6 +54,7 @@ private sealed interface DriveRoute {
 fun DriveHostScreen(
     onPlayDriveFile: (fileId: String, title: String, episodeLabel: String, queueFileIds: List<String>) -> Unit,
     onExit: () -> Unit,
+    onSelectTab: (HomeTab) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -196,6 +198,7 @@ fun DriveHostScreen(
                 onOpenFolderPicker = { loadFolders(); route = DriveRoute.Picker },
                 onOpenSettings = { route = DriveRoute.Settings },
                 onOpenDownloads = { route = DriveRoute.Downloads },
+                onSelectTab = onSelectTab,
             )
             DriveRoute.Downloads -> {
                 // Host-joined library context for download rows: group
