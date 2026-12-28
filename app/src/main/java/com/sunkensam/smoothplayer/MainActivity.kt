@@ -48,6 +48,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sunkensam.smoothplayer.data.CrashStore
 import com.sunkensam.smoothplayer.data.HistoryEntry
 import com.sunkensam.smoothplayer.data.MediaItem
+import com.sunkensam.smoothplayer.data.drive.DriveGraph
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.sunkensam.smoothplayer.ui.home.HomeScreen
 import com.sunkensam.smoothplayer.ui.home.HomeViewModel
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
@@ -86,6 +89,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         crashReportDialog = CrashStore.consumePendingReport(this)
+        handleDriveAuthIntent(intent)
 
         val granted = hasMediaPermission()
         viewModel.setHasPermission(granted)
@@ -212,10 +216,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleDriveAuthIntent(intent) }
+    private fun handleDriveAuthIntent(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme == "smoothplayer" && uri.host == "auth") {
+            lifecycleScope.launch { DriveGraph.get(this@MainActivity).auth.handleCallback(uri) }
+        }
+    }
     override fun onResume() {
         super.onResume()
         if (crashReportDialog == null) {
             crashReportDialog = CrashStore.consumePendingReport(this)
+        handleDriveAuthIntent(intent)
         }
         val granted = hasMediaPermission()
         if (granted && !viewModel.uiState.value.hasPermission) {

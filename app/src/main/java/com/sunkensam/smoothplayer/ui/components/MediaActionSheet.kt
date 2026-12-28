@@ -1,5 +1,7 @@
 package com.sunkensam.smoothplayer.ui.components
 
+import com.sunkensam.smoothplayer.ui.drive.DriveSettingsSection
+
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -498,6 +500,7 @@ fun SettingsAndAboutBottomSheet(
                 Text("Clear watch history", fontSize = 14.sp, color = SmoothColors.Danger, fontWeight = FontWeight.Medium)
             }
 
+            DriveSettingsSection()
             SettingsHeading("ABOUT")
             Text(
                 text = "Personal open-source player powered by libmpv + FFmpeg (dev.jdtech.mpv:libmpv:0.5.1), licensed under GNU GPL v3.0. HTTPS streams verified with bundled CA certificates. Not affiliated with VLC / VideoLAN or MPV.",

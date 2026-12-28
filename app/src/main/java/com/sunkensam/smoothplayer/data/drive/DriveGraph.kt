@@ -1,0 +1,30 @@
+package com.sunkensam.smoothplayer.data.drive
+
+import android.content.Context
+import com.sunkensam.smoothplayer.data.HistoryStore
+
+/** Merged history: Drive entries use uri "drive:fileId" in the existing
+ *  HistoryStore, so Continue Watching is unified local + Drive. */
+object DriveHistory {
+    fun uri(fileId: String) = "drive:$fileId"
+    fun fileId(uri: String): String? = uri.removePrefix("drive:").takeIf { uri.startsWith("drive:") && it.isNotBlank() }
+    fun record(store: HistoryStore, file: DriveFileItem, positionMs: Long, durationMs: Long) =
+        store.recordPlayback(uri(file.fileId), file.name, positionMs,
+            if (durationMs > 0) durationMs else (file.durationMs ?: 0),
+            folder = file.ancestorSegments.lastOrNull() ?: "", isExternal = true)
+}
+
+/** Single wiring point for my slice; Anvil's TMDB/UI consumes these. */
+class DriveGraph(context: Context) {
+    val secure: SecureStore = KeystoreSecureStore(context)
+    val auth = FolioAuth(context, secure)
+    val settingsStore = DriveSettingsStoreImpl(context, secure, auth)
+    val library: DriveLibrarySource = DriveLibrary(context, auth) { settingsStore.settings.value }
+    val overrides: OverrideStore = FileOverrideStore(context)
+    val tmdbCache: TmdbCacheStore = FileTmdbCacheStore(context)
+    companion object {
+        @Volatile private var instance: DriveGraph? = null
+        fun get(context: Context): DriveGraph = instance ?: synchronized(this) {
+            instance ?: DriveGraph(context.applicationContext).also { instance = it } }
+    }
+}
