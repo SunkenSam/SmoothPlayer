@@ -264,6 +264,11 @@ class HomeViewModel(
     fun setRememberScope(scope: RememberScope) = settingsStore.setRememberScope(scope)
     fun setAutoPlayNext(enabled: Boolean) = settingsStore.setAutoPlayNext(enabled)
     fun setBackgroundAudio(enabled: Boolean) = settingsStore.setBackgroundAudio(enabled)
+    fun setThemePresetId(id: String) = settingsStore.setThemePresetId(id)
+    fun setUiScalePercent(pct: Int) = settingsStore.setUiScalePercent(pct)
+    fun setDriveSyncEnabled(enabled: Boolean) = settingsStore.setDriveSyncEnabled(enabled)
+    fun markWatched(uri: String, watched: Boolean, durationMs: Long = 0L) =
+        app.watchStateStore.markWatched(uri, watched, durationMs)
     fun setShowWhatsAppFolders(show: Boolean) {
         settingsStore.setShowWhatsAppFolders(show)
         rescan()

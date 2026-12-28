@@ -27,6 +27,11 @@ class HistoryStore(context: Context) {
     val watchLater: StateFlow<Set<String>> = _watchLater.asStateFlow()
 
     private val folderChoices = mutableMapOf<String, RememberedChoice>()
+    @Volatile private var watchStateStore: WatchStateStore? = null
+
+    fun attachWatchState(store: WatchStateStore) {
+        watchStateStore = store
+    }
 
     init {
         migrateLegacyIfNeeded()
@@ -125,15 +130,17 @@ class HistoryStore(context: Context) {
         val existingIdx = current.indexOfFirst { it.uri == uri }
         val existing = if (existingIdx >= 0) current.removeAt(existingIdx) else null
         val effectiveDur = if (durationMs > 0L) durationMs else (existing?.durationMs ?: 0L)
-        val finished = effectiveDur > 15_000L && positionMs >= effectiveDur - 15_000L
+        val finished = WatchRules.isWatched(positionMs, effectiveDur) ||
+            (effectiveDur > 15_000L && positionMs >= effectiveDur - 15_000L)
         val safePos = if (positionMs > 0L) positionMs else (existing?.positionMs ?: 0L)
+        val now = System.currentTimeMillis()
         val updated = HistoryEntry(
             uri = uri,
             title = title.ifBlank { existing?.title ?: uri.substringAfterLast('/') },
             cleanTitle = MediaFormat.cleanTitle(title.ifBlank { existing?.title ?: uri.substringAfterLast('/') }),
             positionMs = if (finished) effectiveDur else safePos,
             durationMs = effectiveDur,
-            lastPlayedAt = System.currentTimeMillis(),
+            lastPlayedAt = now,
             finished = finished,
             folder = folder.ifBlank { existing?.folder ?: "" },
             isExternal = isExternal || (existing?.isExternal == true),
@@ -146,6 +153,7 @@ class HistoryStore(context: Context) {
         val trimmed = current.take(MAX_ENTRIES)
         saveEntriesInternal(trimmed)
         _entries.value = trimmed
+        watchStateStore?.recordProgress(uri, updated.positionMs, effectiveDur, updatedAtMs = now)
     }
 
     @Synchronized
@@ -155,16 +163,19 @@ class HistoryStore(context: Context) {
         if (idx < 0) return
         val existing = current.removeAt(idx)
         val effectiveDur = if (durationMs > 0L) durationMs else existing.durationMs
-        val finished = effectiveDur > 15_000L && positionMs >= effectiveDur - 15_000L
+        val finished = WatchRules.isWatched(positionMs, effectiveDur) ||
+            (effectiveDur > 15_000L && positionMs >= effectiveDur - 15_000L)
+        val now = System.currentTimeMillis()
         val updated = existing.copy(
             positionMs = positionMs.coerceAtLeast(0L),
             durationMs = effectiveDur,
-            lastPlayedAt = System.currentTimeMillis(),
+            lastPlayedAt = now,
             finished = finished,
         )
         current.add(0, updated)
         saveEntriesInternal(current)
         _entries.value = current
+        watchStateStore?.recordProgress(uri, updated.positionMs, effectiveDur, updatedAtMs = now)
     }
 
     @Synchronized

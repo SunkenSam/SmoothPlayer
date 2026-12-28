@@ -69,6 +69,7 @@ import com.sunkensam.smoothplayer.ui.drive.DriveHostScreen
 import com.sunkensam.smoothplayer.ui.home.AppRoute
 import com.sunkensam.smoothplayer.ui.home.HomeScreen
 import com.sunkensam.smoothplayer.ui.home.HomeViewModel
+import com.sunkensam.smoothplayer.ui.home.UnifiedSearchScreen
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
 import com.sunkensam.smoothplayer.ui.theme.SmoothPlayerTheme
@@ -132,8 +133,13 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            SmoothPlayerTheme {
-                val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val preset = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(state.settings.themePresetId)
+            SmoothPlayerTheme(
+                preset = preset,
+                uiScalePercent = state.settings.uiScalePercent,
+            ) {
+                com.sunkensam.smoothplayer.ui.theme.AmbientBackground {
                 val backStack by viewModel.backStack.collectAsStateWithLifecycle()
                 val currentRoute = backStack.lastOrNull() ?: AppRoute.Tab(HomeTab.HOME)
                 val saveableHolder = rememberSaveableStateHolder()
@@ -141,8 +147,19 @@ class MainActivity : ComponentActivity() {
                 val downloadsList by graph.downloads.downloads.collectAsStateWithLifecycle()
                 val driveIndex by graph.library.index.collectAsStateWithLifecycle()
                 val driveSettings by graph.settingsStore.settings.collectAsStateWithLifecycle()
+                val app = remember { application as SmoothPlayerApp }
+                val watchStates by app.watchStateStore.states.collectAsStateWithLifecycle()
+                val keepFiles by graph.smartDownloads.keepFiles.collectAsStateWithLifecycle()
 
                 var showDriveBellSheet by remember { mutableStateOf(false) }
+                var unifiedSearchQuery by remember { mutableStateOf("") }
+
+                // Opt-in Drive watched sync on app launch
+                LaunchedEffect(state.settings.driveSyncEnabled) {
+                    if (state.settings.driveSyncEnabled) {
+                        graph.watchSync.syncNow()
+                    }
+                }
 
                 val activeItems = remember(downloadsList) {
                     downloadsList.filter { it.isActive }
@@ -154,8 +171,6 @@ class MainActivity : ComponentActivity() {
                     if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
                 }
 
-                // Exact Back priority order:
-                // 1) dialog/sheet  2) search  3) back stack pop  4) exit on root Home.
                 BackHandler(enabled = crashReportDialog != null) {
                     crashReportDialog = null
                 }
@@ -171,6 +186,8 @@ class MainActivity : ComponentActivity() {
 
                 val stateKey = when (currentRoute) {
                     AppRoute.Downloads -> "downloads"
+                    AppRoute.StorageManager -> "storage_manager"
+                    AppRoute.Search -> "search"
                     is AppRoute.DriveDetail, AppRoute.DriveSettings, AppRoute.FolderPicker -> currentRoute.saveKey
                     is AppRoute.Tab -> currentRoute.tab.name
                     is AppRoute.Folder -> "folder:${currentRoute.key}"
@@ -178,6 +195,49 @@ class MainActivity : ComponentActivity() {
 
                 saveableHolder.SaveableStateProvider(stateKey) {
                     when {
+                        currentRoute == AppRoute.Search -> {
+                            UnifiedSearchScreen(
+                                query = unifiedSearchQuery,
+                                onQueryChange = { unifiedSearchQuery = it },
+                                downloads = downloadsList,
+                                driveFiles = driveIndex,
+                                localItems = state.videos + state.audios,
+                                onBack = { viewModel.popRoute() },
+                                onPlayDriveFile = { fid, title ->
+                                    launchDrivePlayer(fid, title, "", emptyList())
+                                },
+                                onPlayLocal = { item ->
+                                    launchPlayer(item.uri, item.title, item.folder, false, item.isVideo, item.dataPath)
+                                },
+                            )
+                        }
+                        currentRoute == AppRoute.StorageManager -> {
+                            var libraryMeta by remember {
+                                mutableStateOf<Map<String, DownloadGroupMeta>>(emptyMap())
+                            }
+                            LaunchedEffect(driveIndex, driveSettings.selectedFolders, downloadsList.size) {
+                                if (driveIndex.isNotEmpty() && downloadsList.isNotEmpty()) {
+                                    libraryMeta = withContext(Dispatchers.Default) {
+                                        val parsed = DriveParser.parse(
+                                            driveIndex,
+                                            driveSettings.selectedFolders,
+                                            graph.overrides.all(),
+                                        )
+                                        val matches = graph.matcher.matchesFor(parsed.groups)
+                                        downloadMetaByFileId(parsed.groups, matches)
+                                    }
+                                }
+                            }
+                            com.sunkensam.smoothplayer.ui.drive.StorageManagerScreen(
+                                downloads = downloadsList,
+                                libraryMeta = libraryMeta,
+                                watchStates = watchStates,
+                                keepFileIds = keepFiles,
+                                availableBytes = graph.downloads.availableStorageBytes,
+                                onBack = { viewModel.popRoute() },
+                                onDeleteMany = { graph.downloads.deleteMany(it) },
+                            )
+                        }
                         currentRoute == AppRoute.Downloads -> {
                             var libraryMeta by remember {
                                 mutableStateOf<Map<String, DownloadGroupMeta>>(emptyMap())
@@ -229,6 +289,7 @@ class MainActivity : ComponentActivity() {
                                 onCancel = { graph.downloads.cancel(it) },
                                 onDelete = { graph.downloads.delete(it) },
                                 onDeleteMany = { graph.downloads.deleteMany(it) },
+                                onOpenStorage = { viewModel.navigate(AppRoute.StorageManager) },
                             )
                         }
                         currentRoute == AppRoute.Tab(HomeTab.DRIVE) ||
@@ -292,6 +353,7 @@ class MainActivity : ComponentActivity() {
                             activeDownloadCount = activeDownloadCount,
                             downloadProgress = downloadProgress,
                             onOpenDownloads = { viewModel.openDownloads() },
+                            onOpenSearch = { viewModel.navigate(AppRoute.Search) },
                         )
                     }
                 }
@@ -312,6 +374,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onDismiss = { showDriveBellSheet = false },
                     )
+                }
                 }
 
                 crashReportDialog?.let { report ->

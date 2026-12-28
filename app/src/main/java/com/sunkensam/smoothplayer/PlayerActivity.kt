@@ -90,6 +90,14 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     private var driveRetried401 = false
     private var playingLocalDriveFile = false
     private var driveResumeOverrideMs: Long? = null
+    private var resolvedDriveQueue: com.sunkensam.smoothplayer.data.drive.ResolvedQueue =
+        com.sunkensam.smoothplayer.data.drive.ResolvedQueue(emptyList())
+    private var currentDriveGroupKey: String = ""
+    private var consecutiveAutoPlays = 0
+    private var userTouchedThisEpisode = false
+    private var cancelledPromptForCurrent = false
+    private var lastDrivePromptSecond = -1
+    private var drivePromptStarted = false
 
     private val uiState = MutableStateFlow(PlayerUiState())
 
@@ -120,8 +128,35 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             handler.postDelayed(this, 1000)
         }
     }
+    private var pollTick = 0
     private val pollRunnable = object : Runnable {
         override fun run() {
+            pollTick++
+            if (pollTick % 4 == 0 && drivePromptStarted && !cancelledPromptForCurrent &&
+                !uiState.value.paused && uiState.value.upNextPromptCountdownSec != null
+            ) {
+                lastDrivePromptSecond--
+                if (lastDrivePromptSecond <= 0) {
+                    val nextId = driveFileId?.let { resolvedDriveQueue.nextAfter(it)?.fileId }
+                    if (nextId != null) {
+                        drivePromptStarted = false
+                        if (!userTouchedThisEpisode) consecutiveAutoPlays++ else consecutiveAutoPlays = 0
+                        userTouchedThisEpisode = false
+                        if (consecutiveAutoPlays >= 3) {
+                            mpv.setPaused(true)
+                            uiState.update {
+                                it.copy(
+                                    showStillWatching = true,
+                                    upNextPromptTitle = null,
+                                    upNextPromptCountdownSec = null,
+                                )
+                            }
+                        } else {
+                            switchDriveFile(nextId)
+                        }
+                    }
+                }
+            }
             pollMpvState()
             handler.postDelayed(this, 250)
         }
@@ -228,7 +263,10 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         }
 
         setContent {
-            SmoothPlayerTheme {
+            val savedPreset = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(
+                app.settingsStore.settings.value.themePresetId,
+            )
+            SmoothPlayerTheme(preset = savedPreset) {
                 val state by uiState.collectAsState()
                 PlayerScreen(
                     state = state,
@@ -403,6 +441,52 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     val graph = DriveGraph.get(this@PlayerActivity)
+                    // Resolve queue automatically from just fileId so every entry point matches.
+                    try {
+                        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+                        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+                        val hasNet = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                        val idx = graph.library.index.value
+                        val filesById = idx.associateBy { it.fileId }
+                        val parsed = if (idx.isNotEmpty()) {
+                            com.sunkensam.smoothplayer.data.drive.DriveParser.parse(
+                                idx,
+                                graph.settingsStore.settings.value.selectedFolders,
+                                graph.overrides.all(),
+                            )
+                        } else null
+                        val groups = parsed?.groups.orEmpty()
+                        val dlMap = graph.downloads.downloads.value.associateBy { it.fileId }
+                        val titleMap = groups.associate { g ->
+                            g.groupKey to (graph.matcher.matchesFor(listOf(g))[g.groupKey]?.title?.takeIf(String::isNotBlank) ?: g.displayTitle)
+                        }
+                        val resolved = com.sunkensam.smoothplayer.data.drive.EpisodeQueueResolver.resolve(
+                            currentFileId = driveId,
+                            groups = groups,
+                            filesById = filesById,
+                            downloads = dlMap,
+                            offlineOnly = !hasNet,
+                            titleOverrideByGroupKey = titleMap,
+                        )
+                        if (resolved.items.isNotEmpty()) {
+                            resolvedDriveQueue = resolved
+                            driveQueue = resolved.fileIds
+                        }
+                        currentDriveGroupKey = groups.firstOrNull { g ->
+                            when (g) {
+                                is com.sunkensam.smoothplayer.data.drive.ShowTitleGroup ->
+                                    g.seasons.values.flatten().any { it.primaryFileId == driveId || driveId in it.variantFileIds }
+                                is com.sunkensam.smoothplayer.data.drive.MovieLibraryGroup ->
+                                    driveId in g.fileIdsInPlayOrder || driveId in g.variantFileIds
+                            }
+                        }?.groupKey.orEmpty()
+                        if (!hasNet && resolved.skippedOfflineCount > 0) {
+                            withContext(Dispatchers.Main) {
+                                showHud("Offline: skipped ${resolved.skippedOfflineCount} undownloaded ep(s)", 2500L)
+                            }
+                        }
+                    } catch (_: Throwable) {}
+
                     val local = graph.downloads.localFileFor(driveId)
                     if (local != null) {
                         playingLocalDriveFile = true
@@ -516,6 +600,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         cancelAutoPlay()
         driveFileId = nextId
         driveRetried401 = false
+        cancelledPromptForCurrent = false
+        drivePromptStarted = false
+        lastDrivePromptSecond = -1
         currentUri = Uri.parse("drive:$nextId")
         resumedPositionApplied = false
         appliedRememberedChoices = false
@@ -525,9 +612,19 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         app.historyStore.recordPlayback("drive:$nextId", title, 0L, file?.durationMs ?: 0L,
             folder = currentFolder, isExternal = true)
         uiState.update {
-            it.copy(uriString = "drive:$nextId", cleanTitle = MediaFormat.cleanTitle(title),
-                rawFileName = title, errorMessage = null, buffering = true,
-                abLoopASec = null, abLoopBSec = null)
+            it.copy(
+                uriString = "drive:$nextId",
+                cleanTitle = MediaFormat.cleanTitle(title),
+                rawFileName = title,
+                errorMessage = null,
+                buffering = true,
+                abLoopASec = null,
+                abLoopBSec = null,
+                skipIntroEndSec = null,
+                upNextPromptTitle = null,
+                upNextPromptSubtitle = null,
+                upNextPromptCountdownSec = null,
+            )
         }
         loadCurrentIfReady(forceReload = true)
     }
@@ -615,6 +712,49 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             } else rem
         }
 
+        // Skip intro detection (chapter named Intro/Opening, or per-season manual marker)
+        val chapters = uiState.value.chapters
+        val introEnd: Double? = run {
+            if (dur <= 0.0) return@run null
+            val idx = chapters.indexOfFirst {
+                val t = it.title.lowercase()
+                t.contains("intro") || t.contains("opening")
+            }
+            if (idx >= 0) {
+                val chStart = chapters[idx].timeSec
+                val chEnd = chapters.getOrNull(idx + 1)?.timeSec ?: (chStart + 90.0)
+                if (pos >= chStart && pos < chEnd - 1.0) chEnd else null
+            } else {
+                val marker = currentDriveGroupKey.takeIf(String::isNotBlank)?.let {
+                    DriveGraph.get(this).introMarkers.get(it)
+                }
+                if (marker != null && pos >= marker.startSec && pos < marker.endSec - 1.0) marker.endSec else null
+            }
+        }
+
+        // Up next card during credits chapter or last 20 seconds (Drive queue)
+        val curDrive = driveFileId
+        val nextDrive = curDrive?.let { resolvedDriveQueue.nextAfter(it) }
+        val inCredits = chapters.indexOfFirst {
+            val t = it.title.lowercase()
+            t.contains("credit") || t.contains("ending") || t.contains("outro")
+        }.let { cIdx -> cIdx >= 0 && pos >= chapters[cIdx].timeSec }
+        val inLast20 = dur > 30.0 && pos >= dur - 20.0
+        var promptTitle: String? = null
+        var promptSub: String? = null
+        var promptCd: Int? = null
+        if (nextDrive != null && !cancelledPromptForCurrent && (inCredits || inLast20) && !paused) {
+            promptTitle = nextDrive.title
+            promptSub = nextDrive.episodeLabel
+            if (app.settingsStore.settings.value.autoPlayNext) {
+                if (!drivePromptStarted) {
+                    drivePromptStarted = true
+                    lastDrivePromptSecond = 10
+                }
+                promptCd = lastDrivePromptSecond.coerceAtLeast(0)
+            }
+        }
+
         val stateSnapshot = uiState.value
         if (!isSeekingFromBar && stateSnapshot.swipeSeekPreview == null) {
             uiState.update {
@@ -625,11 +765,20 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                     paused = paused,
                     buffering = buffering,
                     sleepTimerRemainingSec = sleepRem,
+                    skipIntroEndSec = introEnd,
+                    upNextPromptTitle = promptTitle,
+                    upNextPromptSubtitle = promptSub,
+                    upNextPromptCountdownSec = promptCd,
                 )
             }
         } else {
             uiState.update {
-                it.copy(paused = paused, buffering = buffering, sleepTimerRemainingSec = sleepRem)
+                it.copy(
+                    paused = paused,
+                    buffering = buffering,
+                    sleepTimerRemainingSec = sleepRem,
+                    skipIntroEndSec = introEnd,
+                )
             }
         }
 
@@ -743,12 +892,22 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                     showHud("Stopped — sleep timer")
                     return@runOnUiThread
                 }
-                val driveNext = driveFileId?.let { cur ->
+                val driveCur = driveFileId
+                val driveNext = driveCur?.let { cur ->
                     val idx = driveQueue.indexOf(cur)
                     if (idx >= 0 && idx + 1 < driveQueue.size) driveQueue[idx + 1] else null
                 }
-                if (driveNext != null && app.settingsStore.settings.value.autoPlayNext) {
-                    switchDriveFile(driveNext)
+                if (driveCur != null) {
+                    triggerSmartDownloadsAfterWatched(driveCur)
+                }
+                if (driveNext != null && !cancelledPromptForCurrent && app.settingsStore.settings.value.autoPlayNext) {
+                    if (!userTouchedThisEpisode) consecutiveAutoPlays++ else consecutiveAutoPlays = 0
+                    userTouchedThisEpisode = false
+                    if (consecutiveAutoPlays >= 3) {
+                        uiState.update { it.copy(showStillWatching = true, controlsVisible = true) }
+                    } else {
+                        switchDriveFile(driveNext)
+                    }
                     return@runOnUiThread
                 }
                 val next = findNextInQueue()
@@ -1318,9 +1477,53 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         hideSystemUi()
     }
 
+    private fun triggerSmartDownloadsAfterWatched(watchedFileId: String) {
+        val groupKey = currentDriveGroupKey
+        if (groupKey.isBlank()) return
+        val graph = DriveGraph.get(this)
+        if (!graph.smartDownloads.isEnabled(groupKey)) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val filesById = graph.library.index.value.associateBy { it.fileId }
+                val existingIds = graph.downloads.downloads.value.map { it.fileId }.toSet()
+                val nextId = resolvedDriveQueue.fileIds
+                    .dropWhile { it != watchedFileId }
+                    .drop(1)
+                    .firstOrNull { it !in existingIds && !app.watchStateStore.isWatched(it) }
+                var queuedNext = false
+                if (nextId != null) {
+                    val file = filesById[nextId]
+                    val free = graph.downloads.availableStorageBytes
+                    if (file != null && com.sunkensam.smoothplayer.data.drive.SmartDownloadPlanner
+                            .canFitDownload(file.sizeBytes, free)
+                    ) {
+                        val wifiOnly = graph.settingsStore.settings.value.downloadsWifiOnly
+                        graph.smartDownloads.markManaged(nextId)
+                        graph.downloads.enqueue(file, wifiOnly)
+                        queuedNext = true
+                    }
+                }
+                if (com.sunkensam.smoothplayer.data.drive.SmartDownloadPlanner.shouldAutoDelete(
+                        fileId = watchedFileId,
+                        smartManagedIds = graph.smartDownloads.managedFiles.value,
+                        keepIds = graph.smartDownloads.keepFiles.value,
+                        nextQueuedSuccessfully = queuedNext,
+                    )
+                ) {
+                    graph.smartDownloads.unmarkManaged(watchedFileId)
+                    graph.downloads.delete(watchedFileId)
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
     override fun onDestroy() {
         try {
             savePositionNow()
+            if (driveFileId != null && app.settingsStore.settings.value.driveSyncEnabled) {
+                val sync = DriveGraph.get(this).watchSync
+                kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) { sync.syncNow() }
+            }
         } catch (_: Throwable) {}
         handler.removeCallbacksAndMessages(null)
         PlaybackService.stop(this)

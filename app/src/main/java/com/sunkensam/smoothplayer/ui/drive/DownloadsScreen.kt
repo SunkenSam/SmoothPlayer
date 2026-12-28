@@ -77,6 +77,7 @@ fun DownloadsScreen(
     onCancel: (String) -> Unit,
     onDelete: (String) -> Unit,
     onDeleteMany: (List<String>) -> Unit = { ids -> ids.forEach(onDelete) },
+    onOpenStorage: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val active = remember(downloads) {
@@ -118,50 +119,76 @@ fun DownloadsScreen(
     var confirmDelete by remember { mutableStateOf<DownloadRecord?>(null) }
     var confirmDeleteClub by remember { mutableStateOf<DownloadClub?>(null) }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(SmoothColors.HomeBg)
-            .statusBarsPadding()
-            .padding(horizontal = SmoothDimens.SpaceLg),
-    ) {
-        item(key = "header") {
-            Column {
-                Spacer(Modifier.height(SmoothDimens.SpaceMd))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RoundIconAction(
-                        icon = SmoothIcons.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack,
-                        background = SmoothColors.GlassFill,
+    val summary = driveMetaLine(
+        listOf(
+            if (totalSpeed > 0L) formatSpeed(totalSpeed) else null,
+            if (completedBytes > 0L) "${MediaFormat.formatSize(completedBytes)} used" else null,
+            if (availableBytes > 0L && availableBytes != Long.MAX_VALUE) {
+                "${MediaFormat.formatSize(availableBytes)} free"
+            } else null,
+        ),
+    )
+
+    com.sunkensam.smoothplayer.ui.components.CollapsingScaffold(
+        resetKey = "downloads",
+        modifier = modifier,
+        topBar = { solid ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (solid) SmoothColors.HomeBg else androidx.compose.ui.graphics.Color.Transparent)
+                    .statusBarsPadding()
+                    .padding(horizontal = SmoothDimens.SpaceLg, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundIconAction(
+                    icon = SmoothIcons.ArrowBack,
+                    contentDescription = "Back",
+                    onClick = onBack,
+                    background = SmoothColors.GlassFill,
+                )
+                Spacer(Modifier.width(SmoothDimens.SpaceMd))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Downloads",
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                        color = SmoothColors.TextMain,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
                     )
-                    Spacer(Modifier.width(SmoothDimens.SpaceMd))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Downloads",
-                            color = SmoothColors.TextMain,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        val summary = driveMetaLine(
-                            listOf(
-                                if (totalSpeed > 0L) formatSpeed(totalSpeed) else null,
-                                if (completedBytes > 0L) {
-                                    "${MediaFormat.formatSize(completedBytes)} used"
-                                } else null,
-                                if (availableBytes > 0L && availableBytes != Long.MAX_VALUE) {
-                                    "${MediaFormat.formatSize(availableBytes)} free"
-                                } else null,
-                            ),
-                        )
-                        if (summary.isNotBlank()) {
-                            Text(summary, color = SmoothColors.TextSecondary, fontSize = 13.sp)
-                        }
+                    if (summary.isNotBlank()) {
+                        Text(summary, color = SmoothColors.TextSecondary, fontSize = 12.sp)
                     }
                 }
-                Spacer(Modifier.height(SmoothDimens.SpaceLg))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(SmoothColors.GlassFill)
+                        .border(1.dp, SmoothColors.Outline, CircleShape)
+                        .clickable(onClick = onOpenStorage)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = "Storage",
+                        color = SmoothColors.Accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
-        }
+        },
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = SmoothDimens.SpaceLg),
+        ) {
+            item(key = "top-spacer") {
+                Column {
+                    Spacer(Modifier.statusBarsPadding())
+                    Spacer(Modifier.height(78.dp))
+                }
+            }
 
         if (downloads.isEmpty()) {
             item(key = "empty") {
@@ -307,6 +334,7 @@ fun DownloadsScreen(
         }
 
         item(key = "bottom-spacer") { Spacer(Modifier.height(SmoothDimens.Space2xl)) }
+        }
     }
 
     confirmCancel?.let { record ->

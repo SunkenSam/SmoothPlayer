@@ -16,19 +16,26 @@ object DriveHistory {
 
 /** Single wiring point for my slice; Anvil's TMDB/UI consumes these. */
 class DriveGraph(context: Context) {
-    val secure: SecureStore = KeystoreSecureStore(context)
-    val auth = FolioAuth(context, secure)
-    val settingsStore = DriveSettingsStoreImpl(context, secure, auth)
-    val library: DriveLibrary = DriveLibrary(context, auth) { settingsStore.settings.value }
-    val overrides: OverrideStore = FileOverrideStore(context)
-    val tmdbCache: TmdbCacheStore = FileTmdbCacheStore(context)
+    private val appContext = context.applicationContext
+    val secure: SecureStore = KeystoreSecureStore(appContext)
+    val auth = FolioAuth(appContext, secure)
+    val settingsStore = DriveSettingsStoreImpl(appContext, secure, auth)
+    val library: DriveLibrary = DriveLibrary(appContext, auth) { settingsStore.settings.value }
+    val overrides: OverrideStore = FileOverrideStore(appContext)
+    val tmdbCache: TmdbCacheStore = FileTmdbCacheStore(appContext)
     val downloads: DriveDownloadEngine = DriveDownloadEngine(
-        context,
+        appContext,
         library,
         maxParallelProvider = { settingsStore.settings.value.maxParallelDownloads },
     )
+    val smartDownloads: SmartDownloadStore = SmartDownloadStore(appContext)
+    val introMarkers: IntroMarkersStore = IntroMarkersStore(appContext)
+    val watchSync: DriveWatchSync by lazy {
+        val app = appContext as com.sunkensam.smoothplayer.SmoothPlayerApp
+        DriveWatchSync(auth, app.watchStateStore)
+    }
     val tmdbClient = TmdbClient(secure)
-    val matcher = TmdbMatcher(tmdbClient, tmdbCache, overrides, JsonTmdbSeasonStore(context))
+    val matcher = TmdbMatcher(tmdbClient, tmdbCache, overrides, JsonTmdbSeasonStore(appContext))
     companion object {
         @Volatile private var instance: DriveGraph? = null
         fun get(context: Context): DriveGraph = instance ?: synchronized(this) {

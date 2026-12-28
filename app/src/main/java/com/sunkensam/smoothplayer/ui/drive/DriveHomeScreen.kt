@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -449,13 +451,36 @@ fun DriveHomeScreen(
     val branches = remember(groups) {
         groups.map { it.branch }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val continueWatching = remember(history) {
-        history.filter { !it.finished && it.positionMs > 0L }
-            .sortedByDescending { it.lastPlayedAtMs }
+    val continueWatching = remember(history, groups) {
+        val byGroup = LinkedHashMap<String, DriveHistoryEntry>()
+        history.sortedByDescending { it.lastPlayedAtMs }.forEach { entry ->
+            val gk = entry.groupKey.ifBlank { entry.fileId }
+            if (gk in byGroup) return@forEach
+            if (!entry.finished && entry.positionMs > 0L) {
+                byGroup[gk] = entry
+            } else if (entry.finished) {
+                // If latest episode of this show was finished, point to the next episode.
+                val show = groups.filterIsInstance<ShowTitleGroup>().firstOrNull { it.groupKey == entry.groupKey }
+                if (show != null) {
+                    val flat = show.seasons.toSortedMap().filterKeys { it != 0 }.values.flatten()
+                    val idx = flat.indexOfFirst { it.primaryFileId == entry.fileId || entry.fileId in it.variantFileIds }
+                    val next = if (idx >= 0 && idx + 1 < flat.size) flat[idx + 1] else null
+                    if (next != null) {
+                        byGroup[gk] = DriveHistoryEntry(
+                            fileId = next.primaryFileId,
+                            groupKey = show.groupKey,
+                            title = show.displayTitle,
+                            episodeLabel = driveEpisodeLabel(next.season, next.episode),
+                            lastPlayedAtMs = entry.lastPlayedAtMs,
+                        )
+                    }
+                }
+            }
+        }
+        byGroup.values.toList()
     }
     // Hero shows exactly one title: the single most recent in-progress
-    // (currently watching) Drive title. Only when nothing is in progress
-    // does it fall back to a featured title with backdrop artwork.
+    // (currently watching) Drive title.
     val heroEntry = remember(continueWatching, groups) {
         continueWatching.firstOrNull { entry ->
             groups.any { it.groupKey == entry.groupKey }
@@ -501,56 +526,64 @@ fun DriveHomeScreen(
     }
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .background(SmoothColors.HomeBg),
+        modifier = modifier.fillMaxSize(),
     ) {
         val isWide = maxWidth >= 600.dp
         val isTablet = maxWidth >= 900.dp
         val sidePad = if (isTablet) 36.dp else 16.dp
         val heroHeight = if (isTablet) 180.dp else 160.dp
-        Column(Modifier.fillMaxSize()) {
-            SmoothTopBar(
-                selectedTab = HomeTab.DRIVE,
-                isTablet = isWide,
-                sidePad = sidePad,
-                hasHeroBehind = false,
-                searchExpanded = searchExpanded,
-                searchQuery = query,
-                searchPlaceholder = "Search your library",
-                showBellBadge = showBellBadge,
-                activeDownloadCount = displayedActiveCount,
-                downloadProgress = computedProgress,
-                onDownloadsClick = onOpenDownloads,
-                onSelectTab = onSelectTab,
-                onToggleSearch = { expanded ->
-                    searchExpanded = expanded
-                    if (!expanded) query = ""
-                },
-                onSearchChange = { query = it },
-                onBellClick = onBellClick,
-                onSettingsClick = onOpenSettings,
-                modifier = Modifier.fillMaxWidth(),
-            )
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(140.dp),
-        modifier = Modifier.weight(1f),
-        contentPadding = PaddingValues(
-            start = sidePad,
-            end = sidePad,
-            top = SmoothDimens.SpaceMd,
-            bottom = if (isWide) SmoothDimens.Space2xl else 96.dp,
-        ),
-        horizontalArrangement = Arrangement.spacedBy(SmoothDimens.SpaceMd),
-        verticalArrangement = Arrangement.spacedBy(SmoothDimens.SpaceLg),
-    ) {
+        com.sunkensam.smoothplayer.ui.components.CollapsingScaffold(
+            resetKey = "drive",
+            pinTopBar = searchExpanded,
+            topBar = { solid ->
+                SmoothTopBar(
+                    selectedTab = HomeTab.DRIVE,
+                    isTablet = isWide,
+                    sidePad = sidePad,
+                    hasHeroBehind = false,
+                    solidBackground = solid,
+                    searchExpanded = searchExpanded,
+                    searchQuery = query,
+                    searchPlaceholder = "Search your library",
+                    showBellBadge = showBellBadge,
+                    activeDownloadCount = displayedActiveCount,
+                    downloadProgress = computedProgress,
+                    onDownloadsClick = onOpenDownloads,
+                    onSelectTab = onSelectTab,
+                    onToggleSearch = { expanded ->
+                        searchExpanded = expanded
+                        if (!expanded) query = ""
+                    },
+                    onSearchChange = { query = it },
+                    onBellClick = onBellClick,
+                    onSettingsClick = onOpenSettings,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+        ) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density)
+                .let { px -> with(density) { px.toDp() } }
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(140.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = sidePad,
+                    end = sidePad,
+                    top = statusTop + 68.dp,
+                    bottom = if (isWide) SmoothDimens.Space2xl else 96.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(SmoothDimens.SpaceMd),
+                verticalArrangement = Arrangement.spacedBy(SmoothDimens.SpaceLg),
+            ) {
         item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "Drive Library",
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                         color = SmoothColors.TextMain,
-                        fontSize = 20.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
@@ -720,8 +753,8 @@ fun DriveHomeScreen(
                 }
             }
         }
-    }
         }
+    }
     }
 }
 

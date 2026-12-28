@@ -268,6 +268,63 @@ fun DriveSettingsSectionContent(
                 value = MediaFormat.formatSize(storageUsedBytes).ifBlank { "0 B" },
             )
         }
+
+        val ctx = LocalContext.current
+        val app = remember(ctx) { ctx.applicationContext as com.sunkensam.smoothplayer.SmoothPlayerApp }
+        val appSettings by app.settingsStore.settings.collectAsStateWithLifecycle()
+        val syncGraph = remember(ctx) { DriveGraph.get(ctx) }
+        val syncStatus by syncGraph.watchSync.status.collectAsStateWithLifecycle()
+        val syncScope = rememberCoroutineScope()
+
+        DriveSectionTitle("Watched sync (beta)")
+        SettingsCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Sync Drive progress",
+                        color = SmoothColors.TextMain,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "Stores watched state in Drive appDataFolder (requires drive.appdata scope in folio-auth).",
+                        color = SmoothColors.TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                SmoothToggle(
+                    checked = appSettings.driveSyncEnabled,
+                    onCheckedChange = { app.settingsStore.setDriveSyncEnabled(it) },
+                )
+            }
+            if (appSettings.driveSyncEnabled) {
+                Spacer(Modifier.height(SmoothDimens.SpaceMd))
+                val statusText = when (val st = syncStatus) {
+                    com.sunkensam.smoothplayer.data.drive.SyncStatus.Idle -> "Ready to sync."
+                    com.sunkensam.smoothplayer.data.drive.SyncStatus.Syncing -> "Syncing…"
+                    is com.sunkensam.smoothplayer.data.drive.SyncStatus.Ok -> "Synced ${st.count} item(s)."
+                    is com.sunkensam.smoothplayer.data.drive.SyncStatus.NeedsScope -> st.message
+                    is com.sunkensam.smoothplayer.data.drive.SyncStatus.Error -> st.message
+                }
+                Text(
+                    text = statusText,
+                    color = if (syncStatus is com.sunkensam.smoothplayer.data.drive.SyncStatus.NeedsScope ||
+                        syncStatus is com.sunkensam.smoothplayer.data.drive.SyncStatus.Error
+                    ) SmoothColors.Accent else SmoothColors.TextSecondary,
+                    fontSize = 12.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                DriveSecondaryButton(
+                    label = "Sync now",
+                    icon = SmoothIcons.Refresh,
+                    onClick = { syncScope.launch { syncGraph.watchSync.syncNow() } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 

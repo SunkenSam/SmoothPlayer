@@ -33,8 +33,8 @@ android {
         applicationId = "com.sunkensam.smoothplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "2.4.0"
+        versionCode = 18
+        versionName = "3.0.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 

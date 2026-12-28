@@ -92,6 +92,7 @@ fun HomeScreen(
     activeDownloadCount: Int = 0,
     downloadProgress: Float = 0f,
     onOpenDownloads: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
 ) {
     var actionItem by remember { mutableStateOf<MediaItem?>(null) }
     var actionThumb by remember { mutableStateOf<Bitmap?>(null) }
@@ -114,15 +115,14 @@ fun HomeScreen(
     }
 
     BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SmoothColors.HomeBg),
+        modifier = Modifier.fillMaxSize(),
     ) {
         val widthDp = maxWidth
         val heightDp = maxHeight
         val isWide = widthDp >= 600.dp
         val isTablet = widthDp >= 900.dp
         val columns = when {
+            state.selectedTab == HomeTab.AUDIO && state.folderFilter == null -> if (isWide) 2 else 1
             widthDp >= 900.dp -> 4
             widthDp >= 600.dp -> 3
             else -> 2
@@ -131,14 +131,17 @@ fun HomeScreen(
         val statusBarTop = with(LocalDensity.current) {
             WindowInsets.statusBars.getTop(this).toDp()
         }
-        val heroHeight = (heightDp * if (isWide) 0.42f else 0.48f)
-            .coerceIn(280.dp, 460.dp)
+        val heroHeight = (heightDp * if (isWide) 0.40f else 0.46f)
+            .coerceIn(260.dp, 460.dp)
 
         val historyMap = remember(state.history) {
             state.history.associateBy { it.uri }
         }
         val allItems = remember(state.videos, state.audios) {
             state.videos + state.audios
+        }
+        val recentlyAdded = remember(state.videos) {
+            state.videos.sortedByDescending { it.dateAddedSec }.take(10)
         }
         val activeItems = remember(
             state.selectedTab,
@@ -174,270 +177,336 @@ fun HomeScreen(
             }
         }
 
-        // Full scrollable page (hero scrolls with the grid so nothing clips in landscape)
         val showHero = state.selectedTab == HomeTab.HOME &&
             state.folderFilter == null &&
             state.searchQuery.isBlank() &&
             state.hero != null
 
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = if (showHero) 0.dp else statusBarTop + 76.dp,
-                bottom = if (isWide) 36.dp else 104.dp,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+        com.sunkensam.smoothplayer.ui.components.CollapsingScaffold(
+            resetKey = "${state.selectedTab.name}:${state.folderFilter.orEmpty()}",
+            pinTopBar = state.searchExpanded,
+            topBar = { solid ->
+                HomeHeader(
+                    state = state,
+                    isTablet = isWide,
+                    sidePad = sidePad,
+                    hasHeroBehind = showHero,
+                    solidBackground = solid,
+                    onSelectTab = { viewModel.selectTab(it) },
+                    onToggleSearch = { expanded ->
+                        if (expanded) onOpenSearch()
+                        else viewModel.toggleSearchExpanded(false)
+                    },
+                    onSearchChange = { viewModel.setSearchQuery(it) },
+                    onBellClick = {
+                        showBellSheet = true
+                        viewModel.markNewFilesSeen()
+                    },
+                    onSettingsClick = { showSettingsSheet = true },
+                    activeDownloadCount = activeDownloadCount,
+                    downloadProgress = downloadProgress,
+                    onOpenDownloads = onOpenDownloads,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            bottomBar = if (!isWide) {
+                {
+                    FloatingBottomNav(
+                        selected = state.selectedTab,
+                        onSelect = { viewModel.selectTab(it) },
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
+                    )
+                }
+            } else null,
         ) {
-            if (showHero && state.hero != null) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
-                    HeroBanner(
-                        hero = state.hero,
-                        height = heroHeight,
-                        sidePad = sidePad,
-                        isTablet = isTablet,
-                        viewModel = viewModel,
-                        onResume = { onPlayHistory(state.hero.entry, false) },
-                        onToggleWatchLater = { viewModel.toggleWatchLater(state.hero.entry.uri) },
-                        onPlayUpNext = { next -> onPlayItem(next, false) },
-                    )
-                }
-            }
-
-            // Downloaded Drive titles sit right under Continue Watching,
-            // ABOVE "Your Library", smartly clubbed by series + season.
-            if (state.selectedTab == HomeTab.HOME && state.folderFilter == null) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "downloaded_clubs") {
-                    com.sunkensam.smoothplayer.ui.drive.DownloadsLibrarySection(
-                        sidePad = sidePad,
-                        searchQuery = state.searchQuery,
-                        onPlayDriveFile = onPlayDriveFile,
-                    )
-                }
-            }
-
-            // Section header row
-            item(span = { GridItemSpan(maxLineSpan) }, key = "section_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = sidePad)
-                        .padding(top = if (showHero) 6.dp else 4.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (state.folderFilter != null) {
-                        RoundIconAction(
-                            icon = SmoothIcons.ArrowBack,
-                            contentDescription = "Back to folders",
-                            onClick = { viewModel.clearFolderFilter() },
-                            size = 38.dp,
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    top = if (showHero) 0.dp else statusBarTop + 76.dp,
+                    bottom = if (isWide) 36.dp else 104.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (showHero && state.hero != null) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
+                        HeroBanner(
+                            hero = state.hero,
+                            height = heroHeight,
+                            sidePad = sidePad,
+                            isTablet = isWide,
+                            viewModel = viewModel,
+                            onResume = { onPlayHistory(state.hero.entry, false) },
+                            onToggleWatchLater = { viewModel.toggleWatchLater(state.hero.entry.uri) },
+                            onPlayUpNext = { next -> onPlayItem(next, false) },
                         )
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text(
-                        text = when {
-                            state.folderFilter != null -> state.folderFilter.substringAfterLast('/')
-                            state.selectedTab == HomeTab.HOME -> "Your Library"
-                            state.selectedTab == HomeTab.VIDEOS -> "Videos"
-                            state.selectedTab == HomeTab.AUDIO -> "Audio"
-                            state.selectedTab == HomeTab.FOLDERS -> "Folders"
-                            state.selectedTab == HomeTab.DRIVE -> "Drive"
-                            else -> "Recent"
-                        },
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SmoothColors.TextMain,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (state.selectedTab == HomeTab.HOME && state.folderFilter == null) {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { viewModel.selectTab(HomeTab.VIDEOS) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("See all", fontSize = 13.sp, color = SmoothColors.Accent, fontWeight = FontWeight.SemiBold)
-                            Icon(SmoothIcons.ChevronRight, null, tint = SmoothColors.Accent, modifier = Modifier.size(16.dp))
-                        }
-                    } else if (state.selectedTab in setOf(HomeTab.VIDEOS, HomeTab.AUDIO) || state.folderFilter != null) {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(SmoothColors.GlassFill)
-                                .border(1.dp, SmoothColors.GlassBorder, CircleShape)
-                                .clickable { showSortSheet = true }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(SmoothIcons.Sort, "Sort", tint = SmoothColors.Accent, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(state.settings.sortMode.label, fontSize = 12.sp, color = SmoothColors.TextMain)
-                        }
                     }
                 }
-            }
 
-            // Permission / scanning / empty states
-            if (!state.hasPermission && state.selectedTab != HomeTab.RECENT) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "no_permission") {
-                    EmptyStateCard(
-                        icon = SmoothIcons.Folder,
-                        title = "Allow media access",
-                        subtitle = "Grant video and audio permission so Smooth Player can scan your library. You can also open a single file or stream anytime.",
-                        primaryLabel = "Allow access",
-                        onPrimary = onRequestPermission,
-                        secondaryLabel = "Open file",
-                        onSecondary = onOpenFile,
-                        sidePad = sidePad,
-                    )
+                // Downloaded Drive titles sit right under Continue Watching,
+                // ABOVE "Your Library", smartly clubbed by series + season.
+                if (state.selectedTab == HomeTab.HOME && state.folderFilter == null) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "downloaded_clubs") {
+                        com.sunkensam.smoothplayer.ui.drive.DownloadsLibrarySection(
+                            sidePad = sidePad,
+                            searchQuery = state.searchQuery,
+                            onPlayDriveFile = onPlayDriveFile,
+                        )
+                    }
                 }
-            } else if (state.isScanning && allItems.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "scanning") {
-                    Box(
+
+                // Recently added horizontal strip on Home (hidden if empty)
+                if (state.selectedTab == HomeTab.HOME && state.folderFilter == null && state.searchQuery.isBlank() && recentlyAdded.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "recently_added") {
+                        Column {
+                            Text(
+                                text = "Recently added",
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SmoothColors.TextMain,
+                                modifier = Modifier.padding(horizontal = sidePad).padding(top = 8.dp, bottom = 10.dp),
+                            )
+                            androidx.compose.foundation.lazy.LazyRow(
+                                contentPadding = PaddingValues(horizontal = sidePad),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(recentlyAdded.size, key = { i -> "recadd:${recentlyAdded[i].uriString}" }) { i ->
+                                    val recItem = recentlyAdded[i]
+                                    MediaCard(
+                                        item = recItem,
+                                        history = historyMap[recItem.uriString],
+                                        isWatchLater = recItem.uriString in state.watchLater,
+                                        viewModel = viewModel,
+                                        onClick = { onPlayItem(recItem, false) },
+                                        onMore = { openActionSheet(recItem) },
+                                        modifier = Modifier.width(if (isWide) 210.dp else 176.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Section header row
+                item(span = { GridItemSpan(maxLineSpan) }, key = "section_header") {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 56.dp),
-                        contentAlignment = Alignment.Center,
+                            .padding(horizontal = sidePad)
+                            .padding(top = if (showHero) 10.dp else 4.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = SmoothColors.Accent, strokeWidth = 3.dp)
-                            Spacer(Modifier.height(14.dp))
-                            Text("Scanning library…", color = SmoothColors.TextSecondary, fontSize = 14.sp)
+                        if (state.folderFilter != null) {
+                            RoundIconAction(
+                                icon = SmoothIcons.ArrowBack,
+                                contentDescription = "Back to folders",
+                                onClick = { viewModel.clearFolderFilter() },
+                                size = 38.dp,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = when {
+                                state.folderFilter != null -> state.folderFilter.substringAfterLast('/')
+                                state.selectedTab == HomeTab.HOME -> "Your Library"
+                                state.selectedTab == HomeTab.VIDEOS -> "Videos"
+                                state.selectedTab == HomeTab.AUDIO -> "Audio"
+                                state.selectedTab == HomeTab.FOLDERS -> "Folders"
+                                state.selectedTab == HomeTab.DRIVE -> "Drive"
+                                else -> "Recent"
+                            },
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SmoothColors.TextMain,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (state.selectedTab == HomeTab.HOME && state.folderFilter == null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { viewModel.selectTab(HomeTab.VIDEOS) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("See all", fontSize = 13.sp, color = SmoothColors.Accent, fontWeight = FontWeight.SemiBold)
+                                Icon(SmoothIcons.ChevronRight, null, tint = SmoothColors.Accent, modifier = Modifier.size(16.dp))
+                            }
+                        } else if (state.selectedTab in setOf(HomeTab.VIDEOS, HomeTab.AUDIO) || state.folderFilter != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(SmoothColors.GlassFill)
+                                    .border(1.dp, SmoothColors.Outline, CircleShape)
+                                    .clickable { showSortSheet = true }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(SmoothIcons.Sort, "Sort", tint = SmoothColors.Accent, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(state.settings.sortMode.label, fontSize = 12.sp, color = SmoothColors.TextMain)
+                            }
                         }
                     }
                 }
-            } else if (state.folderFilter == null && state.selectedTab == HomeTab.FOLDERS) {
-                if (filteredFolders.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "empty_folders") {
+
+                // Permission / scanning / empty states
+                if (!state.hasPermission && state.selectedTab != HomeTab.RECENT) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "no_permission") {
                         EmptyStateCard(
                             icon = SmoothIcons.Folder,
-                            title = "No folders found",
-                            subtitle = if (state.searchQuery.isNotBlank()) "Try a different search query." else "Add videos or audio files to your device.",
-                            primaryLabel = "Rescan",
-                            onPrimary = { viewModel.rescan() },
+                            title = "Allow media access",
+                            subtitle = "Grant video and audio permission so Smooth Player can scan your library. You can also open a single file or stream anytime.",
+                            primaryLabel = "Allow access",
+                            onPrimary = onRequestPermission,
+                            secondaryLabel = "Open file",
+                            onSecondary = onOpenFile,
                             sidePad = sidePad,
                         )
                     }
+                } else if (state.isScanning && allItems.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "scanning") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 56.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                CircularProgressIndicator(color = SmoothColors.Accent, strokeWidth = 3.dp)
+                                Spacer(Modifier.height(14.dp))
+                                Text("Scanning library…", color = SmoothColors.TextSecondary, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                } else if (state.folderFilter == null && state.selectedTab == HomeTab.FOLDERS) {
+                    if (filteredFolders.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty_folders") {
+                            EmptyStateCard(
+                                icon = SmoothIcons.Folder,
+                                title = "No folders found",
+                                subtitle = if (state.searchQuery.isNotBlank()) "Try a different search query." else "Add videos or audio files to your device.",
+                                primaryLabel = "Rescan",
+                                onPrimary = { viewModel.rescan() },
+                                sidePad = sidePad,
+                            )
+                        }
+                    } else {
+                        itemsIndexed(filteredFolders, key = { _, f -> "folder:${f.key}" }) { idx, folder ->
+                            FolderCard(
+                                folder = folder,
+                                viewModel = viewModel,
+                                onClick = { viewModel.openFolder(folder.key) },
+                                modifier = Modifier.padding(
+                                    start = if (idx % columns == 0) sidePad else 0.dp,
+                                    end = if (idx % columns == columns - 1) sidePad else 0.dp,
+                                ),
+                            )
+                        }
+                    }
+                } else if (state.folderFilter == null && state.selectedTab == HomeTab.RECENT) {
+                    if (filteredHistory.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty_recent") {
+                            EmptyStateCard(
+                                icon = SmoothIcons.History,
+                                title = "Nothing played yet",
+                                subtitle = "Videos and streams you watch will appear here with resume progress.",
+                                primaryLabel = "Open stream",
+                                onPrimary = { showStreamSheet = true },
+                                sidePad = sidePad,
+                            )
+                        }
+                    } else {
+                        itemsIndexed(filteredHistory, key = { _, h -> "hist:${h.uri}" }) { idx, entry ->
+                            val matched = allItems.firstOrNull { it.uriString == entry.uri }
+                            HistoryCard(
+                                entry = entry,
+                                matched = matched,
+                                viewModel = viewModel,
+                                onClick = { onPlayHistory(entry, false) },
+                                onMore = {
+                                    if (matched != null) openActionSheet(matched)
+                                    else onPlayHistory(entry, false)
+                                },
+                                modifier = Modifier.padding(
+                                    start = if (idx % columns == 0) sidePad else 0.dp,
+                                    end = if (idx % columns == columns - 1) sidePad else 0.dp,
+                                ),
+                            )
+                        }
+                    }
+                } else if (state.folderFilter == null && state.selectedTab == HomeTab.AUDIO) {
+                    if (activeItems.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty_audio") {
+                            EmptyStateCard(
+                                icon = SmoothIcons.Audio,
+                                title = "No audio files found",
+                                subtitle = "Add music or podcasts to your device, or open a file directly.",
+                                primaryLabel = "Open file",
+                                onPrimary = onOpenFile,
+                                sidePad = sidePad,
+                            )
+                        }
+                    } else {
+                        itemsIndexed(activeItems, key = { _, it -> "aud:${it.uriString}" }) { idx, item ->
+                            CompactAudioRow(
+                                item = item,
+                                history = historyMap[item.uriString],
+                                viewModel = viewModel,
+                                onClick = { onPlayItem(item, false) },
+                                onMore = { openActionSheet(item) },
+                                modifier = Modifier.padding(
+                                    start = if (idx % columns == 0) sidePad else 0.dp,
+                                    end = if (idx % columns == columns - 1) sidePad else 0.dp,
+                                ),
+                            )
+                        }
+                    }
                 } else {
-                    itemsIndexed(filteredFolders, key = { _, f -> "folder:${f.key}" }) { idx, folder ->
-                        FolderCard(
-                            folder = folder,
-                            viewModel = viewModel,
-                            onClick = { viewModel.openFolder(folder.key) },
-                            modifier = Modifier.padding(
-                                start = if (idx % columns == 0) sidePad else 0.dp,
-                                end = if (idx % columns == columns - 1) sidePad else 0.dp,
-                            ),
-                        )
-                    }
-                }
-            } else if (state.folderFilter == null && state.selectedTab == HomeTab.RECENT) {
-                if (filteredHistory.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "empty_recent") {
-                        EmptyStateCard(
-                            icon = SmoothIcons.History,
-                            title = "Nothing played yet",
-                            subtitle = "Videos and streams you watch will appear here with resume progress.",
-                            primaryLabel = "Open stream",
-                            onPrimary = { showStreamSheet = true },
-                            sidePad = sidePad,
-                        )
-                    }
-                } else {
-                    itemsIndexed(filteredHistory, key = { _, h -> "hist:${h.uri}" }) { idx, entry ->
-                        val matched = allItems.firstOrNull { it.uriString == entry.uri }
-                        HistoryCard(
-                            entry = entry,
-                            matched = matched,
-                            viewModel = viewModel,
-                            onClick = { onPlayHistory(entry, false) },
-                            onMore = {
-                                if (matched != null) openActionSheet(matched)
-                                else onPlayHistory(entry, false)
-                            },
-                            modifier = Modifier.padding(
-                                start = if (idx % columns == 0) sidePad else 0.dp,
-                                end = if (idx % columns == columns - 1) sidePad else 0.dp,
-                            ),
-                        )
-                    }
-                }
-            } else {
-                if (activeItems.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "empty_items") {
-                        EmptyStateCard(
-                            icon = SmoothIcons.Video,
-                            title = if (state.searchQuery.isNotBlank()) "No matches" else "Your library is empty",
-                            subtitle = if (state.searchQuery.isNotBlank()) {
-                                "Nothing matched \"${state.searchQuery}\"."
-                            } else {
-                                "Add videos to your device, open a file directly, or paste a stream URL."
-                            },
-                            primaryLabel = "Open file",
-                            onPrimary = onOpenFile,
-                            secondaryLabel = "Stream URL",
-                            onSecondary = { showStreamSheet = true },
-                            sidePad = sidePad,
-                        )
-                    }
-                } else {
-                    val displayed = if (state.selectedTab == HomeTab.HOME && state.folderFilter == null && state.searchQuery.isBlank()) {
-                        activeItems.take(columns * 3)
-                    } else activeItems
-                    itemsIndexed(displayed, key = { _, it -> "item:${it.uriString}" }) { idx, item ->
-                        MediaCard(
-                            item = item,
-                            history = historyMap[item.uriString],
-                            isWatchLater = item.uriString in state.watchLater,
-                            viewModel = viewModel,
-                            onClick = { onPlayItem(item, false) },
-                            onMore = { openActionSheet(item) },
-                            modifier = Modifier.padding(
-                                start = if (idx % columns == 0) sidePad else 0.dp,
-                                end = if (idx % columns == columns - 1) sidePad else 0.dp,
-                            ),
-                        )
+                    if (activeItems.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty_items") {
+                            EmptyStateCard(
+                                icon = SmoothIcons.Video,
+                                title = if (state.searchQuery.isNotBlank()) "No matches" else "Your library is empty",
+                                subtitle = if (state.searchQuery.isNotBlank()) {
+                                    "Nothing matched \"${state.searchQuery}\"."
+                                } else {
+                                    "Add videos to your device, open a file directly, or paste a stream URL."
+                                },
+                                primaryLabel = "Open file",
+                                onPrimary = onOpenFile,
+                                secondaryLabel = "Stream URL",
+                                onSecondary = { showStreamSheet = true },
+                                sidePad = sidePad,
+                            )
+                        }
+                    } else {
+                        val displayed = if (state.selectedTab == HomeTab.HOME && state.folderFilter == null && state.searchQuery.isBlank()) {
+                            activeItems.take(columns * 3)
+                        } else activeItems
+                        itemsIndexed(displayed, key = { _, it -> "item:${it.uriString}" }) { idx, item ->
+                            MediaCard(
+                                item = item,
+                                history = historyMap[item.uriString],
+                                isWatchLater = item.uriString in state.watchLater,
+                                viewModel = viewModel,
+                                onClick = { onPlayItem(item, false) },
+                                onMore = { openActionSheet(item) },
+                                modifier = Modifier.padding(
+                                    start = if (idx % columns == 0) sidePad else 0.dp,
+                                    end = if (idx % columns == columns - 1) sidePad else 0.dp,
+                                ),
+                            )
+                        }
                     }
                 }
             }
-        }
-
-        // Single-row floating header OVER hero artwork
-        HomeHeader(
-            state = state,
-            isTablet = isWide,
-            sidePad = sidePad,
-            hasHeroBehind = showHero,
-            onSelectTab = { viewModel.selectTab(it) },
-            onToggleSearch = { viewModel.toggleSearchExpanded(it) },
-            onSearchChange = { viewModel.setSearchQuery(it) },
-            onBellClick = {
-                showBellSheet = true
-                viewModel.markNewFilesSeen()
-            },
-            onSettingsClick = { showSettingsSheet = true },
-            activeDownloadCount = activeDownloadCount,
-            downloadProgress = downloadProgress,
-            onOpenDownloads = onOpenDownloads,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth(),
-        )
-
-        // Floating bottom navigation pill on phones only (hidden on >= 600dp wide screens)
-        if (!isWide) {
-            FloatingBottomNav(
-                selected = state.selectedTab,
-                onSelect = { viewModel.selectTab(it) },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
-            )
         }
     }
 
@@ -507,6 +576,8 @@ fun HomeScreen(
             onOpenStream = { showStreamSheet = true },
             onRescan = viewModel::rescan,
             onClearHistory = viewModel::clearHistory,
+            onThemePreset = viewModel::setThemePresetId,
+            onUiScale = viewModel::setUiScalePercent,
             onDismiss = { showSettingsSheet = false },
         )
     }
@@ -518,6 +589,7 @@ private fun HomeHeader(
     isTablet: Boolean,
     sidePad: Dp,
     hasHeroBehind: Boolean,
+    solidBackground: Boolean = false,
     onSelectTab: (HomeTab) -> Unit,
     onToggleSearch: (Boolean) -> Unit,
     onSearchChange: (String) -> Unit,
@@ -533,6 +605,7 @@ private fun HomeHeader(
         isTablet = isTablet,
         sidePad = sidePad,
         hasHeroBehind = hasHeroBehind,
+        solidBackground = solidBackground,
         searchExpanded = state.searchExpanded,
         searchQuery = state.searchQuery,
         onSelectTab = onSelectTab,
@@ -745,7 +818,7 @@ private fun HeroBanner(
                             .background(SmoothColors.Accent),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(SmoothIcons.Play, "Resume", tint = SmoothColors.TextMain, modifier = Modifier.size(26.dp))
+                        Icon(SmoothIcons.Play, "Resume", tint = SmoothColors.OnAccent, modifier = Modifier.size(26.dp))
                     }
                     Spacer(Modifier.width(12.dp))
                     Text(
@@ -756,20 +829,29 @@ private fun HeroBanner(
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
+                        .height(44.dp)
                         .clip(CircleShape)
                         .background(if (hero.isWatchLater) SmoothColors.AccentSoft else SmoothColors.GlassFill)
-                        .border(1.dp, if (hero.isWatchLater) SmoothColors.Accent else SmoothColors.GlassBorder, CircleShape)
-                        .clickable(onClick = onToggleWatchLater),
-                    contentAlignment = Alignment.Center,
+                        .border(1.dp, if (hero.isWatchLater) SmoothColors.Accent else SmoothColors.Outline, CircleShape)
+                        .clickable(onClick = onToggleWatchLater)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        imageVector = if (hero.isWatchLater) SmoothIcons.Check else SmoothIcons.Plus,
-                        contentDescription = "Watch Later",
+                        imageVector = if (hero.isWatchLater) SmoothIcons.BookmarkFilled else SmoothIcons.Bookmark,
+                        contentDescription = "Watch later",
                         tint = if (hero.isWatchLater) SmoothColors.Accent else SmoothColors.TextMain,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (hero.isWatchLater) "Saved" else "Watch later",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (hero.isWatchLater) SmoothColors.Accent else SmoothColors.TextMain,
+                        maxLines = 1,
                     )
                 }
             }
@@ -999,9 +1081,9 @@ private fun FolderCard(
     }
     Column(
         modifier = modifier
-            .padding(horizontal = 6.dp)
             .clip(RoundedCornerShape(SmoothDimens.CardRadius))
             .background(SmoothColors.Card)
+            .border(1.dp, SmoothColors.Outline, RoundedCornerShape(SmoothDimens.CardRadius))
             .clickable(onClick = onClick),
     ) {
         Box(
@@ -1052,6 +1134,65 @@ private fun FolderCard(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+private fun CompactAudioRow(
+    item: MediaItem,
+    history: HistoryEntry?,
+    viewModel: HomeViewModel,
+    onClick: () -> Unit,
+    onMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var thumb by remember(item.uriString) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(item.uriString) { thumb = viewModel.loadCardThumb(item) }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
+            .background(SmoothColors.Card)
+            .border(1.dp, SmoothColors.Outline, RoundedCornerShape(SmoothDimens.CardRadius))
+            .combinedClickable(onClick = onClick, onLongClick = onMore)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(10.dp)),
+        ) {
+            BitmapOrPlaceholder(bitmap = thumb, fallbackIcon = SmoothIcons.Audio, modifier = Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = item.cleanTitle,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = SmoothColors.TextMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            val meta = listOfNotNull(
+                MediaFormat.formatDuration(item.durationMs).takeIf { it.isNotBlank() },
+                item.folderDisplay.takeIf { it.isNotBlank() },
+                if (history?.finished == true) "Played" else null,
+            ).joinToString(" • ")
+            if (meta.isNotBlank()) {
+                Text(meta, fontSize = 12.sp, color = SmoothColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        RoundIconAction(
+            icon = SmoothIcons.MoreHoriz,
+            contentDescription = "More options",
+            onClick = onMore,
+            tint = SmoothColors.TextSecondary,
+            size = 34.dp,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun HistoryCard(
     entry: HistoryEntry,
     matched: MediaItem?,
@@ -1060,16 +1201,33 @@ private fun HistoryCard(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDrive = entry.uri.startsWith("drive:")
+    val context = androidx.compose.ui.platform.LocalContext.current
     var thumb by remember(entry.uri) { mutableStateOf<Bitmap?>(null) }
+    var driveLocalPoster by remember(entry.uri) { mutableStateOf<String?>(null) }
+    var driveRemotePoster by remember(entry.uri) { mutableStateOf<String?>(null) }
     LaunchedEffect(entry.uri) {
-        thumb = if (matched != null) viewModel.loadCardThumb(matched)
-        else viewModel.loadHeroFrame(Uri.parse(entry.uri), entry.positionMs, entry.durationMs, true)
+        if (isDrive) {
+            val fid = entry.uri.removePrefix("drive:")
+            val rec = com.sunkensam.smoothplayer.data.drive.DriveGraph.get(context).downloads.downloads.value
+                .firstOrNull { it.fileId == fid }
+            driveLocalPoster = rec?.localBackdropPath ?: rec?.localPosterPath
+            driveRemotePoster = com.sunkensam.smoothplayer.data.drive.TmdbImages.backdropUrl(rec?.backdropPath)
+                ?: com.sunkensam.smoothplayer.data.drive.TmdbImages.posterUrl(rec?.posterPath)
+        } else {
+            thumb = if (matched != null) viewModel.loadCardThumb(matched)
+            else viewModel.loadHeroFrame(Uri.parse(entry.uri), entry.positionMs, entry.durationMs, true)
+        }
+    }
+    val epTag = remember(entry.title, entry.folder) {
+        Regex("""(?i)(S\d{1,2}\s*E\d{1,3}(?:\s*[- ]?E\d{1,3})?)""").find("${entry.folder} ${entry.title}")?.groupValues?.get(1)
+            ?.replace(" ", "")?.uppercase()
     }
     Column(
         modifier = modifier
-            .padding(horizontal = 6.dp)
             .clip(RoundedCornerShape(SmoothDimens.CardRadius))
             .background(SmoothColors.Card)
+            .border(1.dp, SmoothColors.Outline, RoundedCornerShape(SmoothDimens.CardRadius))
             .combinedClickable(onClick = onClick, onLongClick = onMore),
     ) {
         Box(
@@ -1077,19 +1235,39 @@ private fun HistoryCard(
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f),
         ) {
-            BitmapOrPlaceholder(bitmap = thumb, fallbackIcon = SmoothIcons.History, modifier = Modifier.fillMaxSize())
-            if (entry.isExternal) {
-                Text(
-                    text = "External",
-                    fontSize = 10.sp,
-                    color = SmoothColors.TextMain,
+            if (isDrive) {
+                com.sunkensam.smoothplayer.ui.drive.TmdbArtwork(
+                    url = driveRemotePoster,
+                    localPath = driveLocalPoster,
+                    title = entry.cleanTitle,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                BitmapOrPlaceholder(bitmap = thumb, fallbackIcon = SmoothIcons.History, modifier = Modifier.fillMaxSize())
+            }
+            if (isDrive || entry.isExternal) {
+                Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .background(SmoothColors.BadgeBg)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        if (isDrive) SmoothIcons.Cloud else SmoothIcons.Link,
+                        contentDescription = null,
+                        tint = SmoothColors.Accent,
+                        modifier = Modifier.size(11.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (isDrive) "Drive" else "External",
+                        fontSize = 10.sp,
+                        color = SmoothColors.TextMain,
+                    )
+                }
             }
             if (entry.durationMs > 0L) {
                 Box(
@@ -1115,14 +1293,21 @@ private fun HistoryCard(
             verticalAlignment = Alignment.Top,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(entry.cleanTitle, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SmoothColors.TextMain, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = if (epTag != null) "$epTag · ${entry.cleanTitle}" else entry.cleanTitle,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SmoothColors.TextMain,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = when {
-                        entry.finished -> "Finished"
+                        entry.finished -> "Watched"
                         entry.positionMs > 0L && entry.durationMs > 0L ->
-                            "${MediaFormat.formatDuration(entry.positionMs)} / ${MediaFormat.formatDuration(entry.durationMs)}"
-                        entry.isExternal -> "Open again from source if expired"
+                            "${MediaFormat.formatDuration(entry.remainingMs)} left"
+                        entry.isExternal -> "Tap to resume"
                         else -> "Started"
                     },
                     fontSize = 12.sp,

@@ -6,9 +6,12 @@ import com.sunkensam.smoothplayer.data.HistoryStore
 import com.sunkensam.smoothplayer.data.MediaRepository
 import com.sunkensam.smoothplayer.data.SettingsStore
 import com.sunkensam.smoothplayer.data.ThumbnailCache
+import com.sunkensam.smoothplayer.data.WatchStateStore
 
 class SmoothPlayerApp : Application() {
     lateinit var historyStore: HistoryStore
+        private set
+    lateinit var watchStateStore: WatchStateStore
         private set
     lateinit var settingsStore: SettingsStore
         private set
@@ -21,6 +24,8 @@ class SmoothPlayerApp : Application() {
         super.onCreate()
         CrashStore.install(this)
         historyStore = HistoryStore(this)
+        watchStateStore = WatchStateStore(this, historyStore)
+        historyStore.attachWatchState(watchStateStore)
         settingsStore = SettingsStore(this)
         mediaRepository = MediaRepository(this)
         thumbnailCache = ThumbnailCache(this)

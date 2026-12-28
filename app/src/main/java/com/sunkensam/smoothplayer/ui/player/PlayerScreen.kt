@@ -82,6 +82,9 @@ interface PlayerScreenCallbacks {
     fun onOpenDrawerPage(page: DrawerPage)
     fun onPlayNextNow()
     fun onCancelAutoPlay()
+    fun onSkipIntro() {}
+    fun onContinueWatching() {}
+    fun onStopWatching() {}
     fun onDismissError()
 }
 
@@ -627,10 +630,32 @@ fun PlayerScreen(
             }
         }
 
-        // F2: Auto-play next countdown card
-        val nextItem = state.autoPlayNextItem
-        val countdown = state.autoPlayCountdownSec
-        if (nextItem != null && countdown != null) {
+        // Skip intro pill (Phase 10)
+        if (state.skipIntroEndSec != null && !state.locked && !state.drawerOpen) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = sidePad, bottom = if (state.controlsVisible) 136.dp else 44.dp)
+                    .clip(CircleShape)
+                    .background(SmoothColors.CardElevated.copy(alpha = 0.94f))
+                    .border(1.dp, SmoothColors.Accent, CircleShape)
+                    .clickable(onClick = callbacks::onSkipIntro)
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = "Skip intro",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SmoothColors.Accent,
+                )
+            }
+        }
+
+        // Up next card: Drive credits/last-20s prompt OR local countdown (Phase 10 & 15)
+        val promptTitle = state.upNextPromptTitle ?: state.autoPlayNextItem?.cleanTitle
+        val promptSub = state.upNextPromptSubtitle
+        val promptCountdown = state.upNextPromptCountdownSec ?: state.autoPlayCountdownSec
+        if (promptTitle != null && !state.showStillWatching) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -642,9 +667,18 @@ fun PlayerScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.width(200.dp)) {
-                    Text("UP NEXT IN ${countdown}s", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = SmoothColors.Accent)
+                    Text(
+                        text = if (promptCountdown != null) "UP NEXT IN ${promptCountdown}s" else "UP NEXT",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = SmoothColors.Accent,
+                    )
                     Spacer(Modifier.height(3.dp))
-                    Text(nextItem.cleanTitle, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SmoothColors.TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(promptTitle, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SmoothColors.TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!promptSub.isNullOrBlank()) {
+                        Text(promptSub, fontSize = 11.sp, color = SmoothColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 Spacer(Modifier.width(10.dp))
                 Box(
@@ -664,7 +698,46 @@ fun PlayerScreen(
                         .clickable(onClick = callbacks::onPlayNextNow)
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                 ) {
-                    Text("Play", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SmoothColors.TextMain)
+                    Text("Play now", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SmoothColors.OnAccent)
+                }
+            }
+        }
+
+        // Still watching? prompt after 3 consecutive auto-plays with no touch (Phase 15)
+        if (state.showStillWatching) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp)
+                    .clip(RoundedCornerShape(SmoothDimens.GlassRadius))
+                    .background(SmoothColors.DrawerBg)
+                    .border(1.dp, SmoothColors.Outline, RoundedCornerShape(SmoothDimens.GlassRadius))
+                    .padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Still watching?", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = SmoothColors.TextMain)
+                Spacer(Modifier.height(6.dp))
+                Text("3 episodes played in a row without activity.", fontSize = 13.sp, color = SmoothColors.TextSecondary)
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(SmoothColors.Accent)
+                            .clickable(onClick = callbacks::onContinueWatching)
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                    ) {
+                        Text("Continue", color = SmoothColors.OnAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(SmoothColors.GlassFill)
+                            .clickable(onClick = callbacks::onStopWatching)
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                    ) {
+                        Text("Exit", color = SmoothColors.TextMain, fontSize = 14.sp)
+                    }
                 }
             }
         }

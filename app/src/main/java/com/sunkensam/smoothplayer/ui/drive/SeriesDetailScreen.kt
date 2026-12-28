@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sunkensam.smoothplayer.data.MediaFormat
 import com.sunkensam.smoothplayer.data.drive.DownloadRecord
 import com.sunkensam.smoothplayer.data.drive.isDownloaded
@@ -270,6 +271,14 @@ fun SeriesDetailScreen(
                             onClick = onToggleSaved,
                         )
                     }
+                    val smartStore = remember(context) {
+                        com.sunkensam.smoothplayer.data.drive.DriveGraph.get(context).smartDownloads
+                    }
+                    val smartEnabledGroups by smartStore.enabledGroups.collectAsStateWithLifecycle()
+                    val smartEnabled = group.groupKey in smartEnabledGroups
+                    var pendingDownloadIds by remember { mutableStateOf<List<String>?>(null) }
+                    var pendingDownloadLabel by remember { mutableStateOf("") }
+
                     Spacer(Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -283,12 +292,98 @@ fun SeriesDetailScreen(
                         SmoothChip(
                             label = "Download season",
                             selected = false,
-                            onClick = { onDownloadFiles(seasonSlots.map { it.primaryFileId }) },
+                            onClick = {
+                                val ids = seasonSlots.map { it.primaryFileId }
+                                    .filter { downloads[it]?.isDownloaded != true }
+                                if (ids.isNotEmpty()) {
+                                    pendingDownloadLabel = "Season $season"
+                                    pendingDownloadIds = ids
+                                }
+                            },
+                        )
+                        SmoothChip(
+                            label = "Download next 5",
+                            selected = false,
+                            onClick = {
+                                val orderedAll = group.seasons.toSortedMap()
+                                    .filterKeys { it != 0 }.values.flatten()
+                                    .map { it.primaryFileId }
+                                val watchedSet = historyByFileId.filterValues { it.finished }.keys
+                                val existingSet = downloads.keys
+                                val picked = com.sunkensam.smoothplayer.data.drive.SmartDownloadPlanner
+                                    .pickNextEpisodes(orderedAll, watchedSet, existingSet, limit = 5)
+                                if (picked.isNotEmpty()) {
+                                    pendingDownloadLabel = "Next ${picked.size} episodes"
+                                    pendingDownloadIds = picked
+                                }
+                            },
+                        )
+                        SmoothChip(
+                            label = if (smartEnabled) "Smart DL: On" else "Smart DL: Off",
+                            selected = smartEnabled,
+                            onClick = { smartStore.setEnabled(group.groupKey, !smartEnabled) },
                         )
                         SmoothChip(
                             label = "Re-match",
                             selected = false,
                             onClick = onReMatch,
+                        )
+                    }
+
+                    pendingDownloadIds?.let { ids ->
+                        val totalBytes = ids.sumOf { filesById[it]?.sizeBytes ?: 0L }
+                        val freeBytes = remember(ids) {
+                            com.sunkensam.smoothplayer.data.drive.DriveGraph.get(context).downloads.availableStorageBytes
+                        }
+                        val canFit = com.sunkensam.smoothplayer.data.drive.SmartDownloadPlanner
+                            .canFitDownload(totalBytes, freeBytes)
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { pendingDownloadIds = null },
+                            containerColor = SmoothColors.CardElevated,
+                            title = {
+                                Text(
+                                    "Download $pendingDownloadLabel?",
+                                    color = SmoothColors.TextMain,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = buildString {
+                                        append("${ids.size} episode(s)")
+                                        val sizeStr = MediaFormat.formatSize(totalBytes)
+                                        if (sizeStr.isNotBlank()) append(" • $sizeStr")
+                                        if (freeBytes > 0L && freeBytes != Long.MAX_VALUE) {
+                                            append("\nFree space: ${MediaFormat.formatSize(freeBytes)}")
+                                        }
+                                        if (!canFit) {
+                                            append("\n\nNot enough space (keeps 1 GB spare). Free up storage first.")
+                                        }
+                                    },
+                                    color = if (canFit) SmoothColors.TextSecondary else SmoothColors.Danger,
+                                    fontSize = 14.sp,
+                                )
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(
+                                    enabled = canFit,
+                                    onClick = {
+                                        onDownloadFiles(ids)
+                                        pendingDownloadIds = null
+                                    },
+                                ) {
+                                    Text(
+                                        "Start",
+                                        color = if (canFit) SmoothColors.Accent else SmoothColors.TextTertiary,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(onClick = { pendingDownloadIds = null }) {
+                                    Text("Cancel", color = SmoothColors.TextSecondary)
+                                }
+                            },
                         )
                     }
                     Spacer(Modifier.height(SmoothDimens.SpaceLg))

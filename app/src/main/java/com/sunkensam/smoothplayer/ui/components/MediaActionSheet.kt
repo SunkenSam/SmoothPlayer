@@ -398,6 +398,8 @@ fun SettingsAndAboutBottomSheet(
     onRescan: () -> Unit,
     onClearHistory: () -> Unit,
     onDismiss: () -> Unit,
+    onThemePreset: (String) -> Unit = {},
+    onUiScale: (Int) -> Unit = {},
 ) {
     SmoothSheetContainer(onDismiss = onDismiss) {
         Column(
@@ -410,7 +412,13 @@ fun SettingsAndAboutBottomSheet(
                 SmoothLogoBadge(size = 38.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Settings & Tools", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = SmoothColors.TextMain)
+                    Text(
+                        "Settings & Tools",
+                        fontSize = 19.sp,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        color = SmoothColors.TextMain,
+                    )
                     Text("Smooth Player v${BuildConfig.VERSION_NAME}", fontSize = 12.sp, color = SmoothColors.TextSecondary)
                 }
             }
@@ -423,6 +431,59 @@ fun SettingsAndAboutBottomSheet(
                 QuickActionPill(SmoothIcons.FileOpen, "Open file", Modifier.weight(1f)) { onDismiss(); onOpenFile() }
                 QuickActionPill(SmoothIcons.Link, "Stream URL", Modifier.weight(1f)) { onDismiss(); onOpenStream() }
                 QuickActionPill(SmoothIcons.Refresh, "Rescan", Modifier.weight(1f)) { onDismiss(); onRescan() }
+            }
+
+            SettingsHeading("THEME & UI SIZE")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                com.sunkensam.smoothplayer.ui.theme.ThemePreset.entries.forEach { preset ->
+                    val selected = settings.themePresetId.equals(preset.id, ignoreCase = true)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) SmoothColors.CardElevated else SmoothColors.Card)
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) preset.accent else SmoothColors.Outline,
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            .clickable { onThemePreset(preset.id) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(preset.accent),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = preset.label,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = SmoothColors.TextMain,
+                        )
+                        if (selected) {
+                            Spacer(Modifier.width(5.dp))
+                            Icon(
+                                SmoothIcons.Check,
+                                contentDescription = "Selected",
+                                tint = preset.accent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SettingLabelValue("UI size", "${settings.uiScalePercent}%")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(75, 85, 100, 115, 130).forEach { pct ->
+                    SmoothChip("${pct}%", settings.uiScalePercent == pct, { onUiScale(pct) })
+                }
             }
 
             SettingsHeading("GESTURES & PLAYBACK")

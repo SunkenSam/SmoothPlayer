@@ -43,18 +43,20 @@ jobs:
           body: |
             ## Smooth Player ${{ github.ref_name }}
 
-            Rebuilt download engine, sign-in security fixes, saveable back-stack navigation,
-            top-bar Downloads hub, offline-first playback & Home improvements, UI polish,
-            and automated unit tests.
+            All three plans are now live: rebuilt download engine + back stack (`v2.4.0`),
+            Part 2 (unlimited watch state, UI refresh, season/next-5 downloads, storage manager,
+            smart downloads, Skip intro, unified offline search, opt-in Drive watch sync),
+            and Part 3 (FTPTest themes, ambient radial glow, UI scaling, collapsing top/bottom bars,
+            screen-by-screen polish, and automatic Drive episode queuing).
 
             ### Install
             Download `SmoothPlayer.apk` below and open it on your phone or tablet (Android 8.0+).
-            Signed with the same key as v2.3.2 so it installs cleanly as an update.
+            Signed with the same key as v2.4.0 so it installs cleanly as an update.
 
             ### Highlights
-            - **Rebuilt Download Engine:** Single mutex queue owner, configurable parallel limit (1–3, default 2), true stop/cancel (`disconnect()` + `cancelAndJoin()`), atomic `.part` writes & rename after streaming MD5 verification, Range resume (`200` / `206` / `416`), retry with exponential backoff (network / `429` / `5xx` / rate-limit `403`), single `401` refresh, `WAITING` auto-resume on network return, background protection (`DownloadService` on Android 8–13 + user-initiated `JobService` on Android 14+), and offline sidecar saving (poster, backdrop, subtitles).
-            - **Sign-In & Security Hardening:** OAuth callback consumed once (`intent.data = null`, removed from `onResume()`), persisted `oauth_pending_state` validation, manual connection code tied to active sign-in, `Mutex`-guarded token refresh, crash log token redaction, and Android backup exclusions for secure prefs and downloads.
-            - **Saveable Back Stack:** `AppRoute` stack in `HomeViewModel` via `SavedStateHandle`, proper `BackHandler` priority (dialog/sheet → search → pop route → exit only at root Home), `rememberSaveableStateHolder` for scroll/season state, and rotation preservation across all Drive screens.
-            - **Top-Bar Downloads Hub:** Downloads button next to Search on every tab with circular progress ring & active badge; Bell means new files on every tab; 3-section `DownloadsScreen` (**Downloading** with Pause all, **Needs attention**, grouped **Downloaded** with Delete episode/season) and header line with total speed & free space.
-            - **Home, Offline Playback & Polish:** Downloaded row moved above Your Library with watched progress, **Play next**, **Delete season**, and **Change title**; persisted metadata backfill; unified library/filename grouping key; offline-first `PlayerActivity` playback with local subtitles; disk-cached TMDB artwork; TMDB backdrop in Continue Watching for Drive items; `MediaStore.createDeleteRequest` on Android 11+; single responsive nav bar (`>= 600dp` top tabs only, `< 600dp` bottom bar only); fixed card edge padding; distinct `Cloud` Drive icon; hardened Drive scan (`Semaphore(4)`, retries, folder shortcut traversal).
-            - **Automated Tests:** Added JVM unit tests for download transfer (`200`/`206`/`416`/`429`/drop/cancel), grouping/filename parsing, and back-stack navigation — executed in CI before every build.
+            - **Themes & UI Scaling (Phase 12):** 8 dark presets ported from FTPTest (`Vyse`, `Crimson`, `Abyss`, `Amber`, `Bloom`, `Canopy`, `Glacier`, `Violet`), top-center radial `AmbientBackground`, serif page titles, black text on accent controls, 18 dp outlined cards, and `75%–130%` UI size scaling.
+            - **Moving Top & Bottom Bars (Phase 13):** `CollapsingScaffold` slides and fades the top bar (and phone bottom bar) with scrolling, snaps cleanly, stays solid mid-page, keeps a status scrim, and pins visible during search or TalkBack.
+            - **Screen-by-Screen Refresh (Phase 14):** Compact Audio list (2 columns on tablets), rich Recent cards (`S4 E6` label, artwork, time left), deduplicated Drive Continue Watching (1 card per show), Recently added row on Home, Watch later bookmark button, 40% tablet hero height, and hashtag/camera-filename display cleanup.
+            - **Auto-Queue, Skip Intro & Still Watching (Phase 15 & 10):** `EpisodeQueueResolver` works identically from Home, Recent, Drive, and Downloads (prefers downloaded, matches quality, skips specials unless started there, handles double episodes & season rollover, skips undownloaded offline with notice); Skip intro pill (chapters + manual markers), Up next credits/last-20s card (10s countdown when auto-play is on), and "Still watching?" after 3 untouched auto-plays.
+            - **Download Extras & Watch State (Phase 7, 9 & 11):** Unlimited SQLite `WatchStateStore` (no 200-entry cap, ≥90% or last 2 min rule), Download season & Download next 5 with 1 GB spare space check, Storage manager with Delete watched preview, per-show Smart downloads (Keep-protected), unified offline Search (deduplicated across Downloaded / Drive / Device), and opt-in Drive `appDataFolder` watch sync.
+            - **Automated Tests:** Expanded JVM unit test suite run in CI before every release APK build.

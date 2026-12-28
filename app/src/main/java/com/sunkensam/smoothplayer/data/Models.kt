@@ -192,9 +192,10 @@ object MediaFormat {
             val before = s.substring(0, yearMatch.range.first).trim().trimEnd('-', '(', '[')
             if (before.isNotBlank()) s = before
         }
-        return s.replace(Regex("""\s+"""), " ").trim().ifBlank {
+        val base = s.replace(Regex("""\s+"""), " ").trim().ifBlank {
             noExt.replace('.', ' ').replace('_', ' ').trim().ifBlank { raw }
         }
+        return TitleCleaner.cleanForDisplay(base)
     }
 
     fun extractYear(raw: String): String? {

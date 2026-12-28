@@ -13,6 +13,8 @@ sealed interface AppRoute {
     data object DriveSettings : AppRoute
     data object FolderPicker : AppRoute
     data object Downloads : AppRoute
+    data object StorageManager : AppRoute
+    data object Search : AppRoute
 
     val saveKey: String get() = serialize()
 
@@ -23,6 +25,8 @@ sealed interface AppRoute {
         DriveSettings -> "drive_settings"
         FolderPicker -> "folder_picker"
         Downloads -> "downloads"
+        StorageManager -> "storage_manager"
+        Search -> "search"
     }
 
     companion object {
@@ -32,6 +36,8 @@ sealed interface AppRoute {
                 raw == "drive_settings" -> DriveSettings
                 raw == "folder_picker" -> FolderPicker
                 raw == "downloads" -> Downloads
+                raw == "storage_manager" -> StorageManager
+                raw == "search" -> Search
                 raw.startsWith("tab:") -> {
                     val name = raw.removePrefix("tab:")
                     HomeTab.entries.firstOrNull { it.name == name }?.let { Tab(it) }
@@ -83,8 +89,6 @@ object AppBackStack {
         if (tab == HomeTab.HOME) {
             return root
         }
-        // Keep root Home at index 0, drop prior copy of the target tab if any,
-        // and place the new tab on top so Back returns to the previous tab.
         val filtered = cur.filterIndexed { index, r -> index == 0 || r != target }
         return (filtered + target).takeLast(12).let { trimmed ->
             if (trimmed.first() == AppRoute.Tab(HomeTab.HOME)) trimmed
@@ -109,7 +113,7 @@ object AppBackStack {
                 is AppRoute.Tab -> r.tab
                 is AppRoute.DriveDetail, AppRoute.DriveSettings, AppRoute.FolderPicker -> HomeTab.DRIVE
                 is AppRoute.Folder -> HomeTab.FOLDERS
-                AppRoute.Downloads -> null
+                AppRoute.Downloads, AppRoute.StorageManager, AppRoute.Search -> null
             }
         } ?: HomeTab.HOME
     }

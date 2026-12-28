@@ -58,11 +58,12 @@ fun SmoothTopBar(
     activeDownloadCount: Int = 0,
     downloadProgress: Float = 0f,
     onDownloadsClick: (() -> Unit)? = null,
+    solidBackground: Boolean = false,
 ) {
-    val bgBrush = if (hasHeroBehind) {
-        Brush.verticalGradient(listOf(SmoothColors.GradientDark.copy(alpha = 0.78f), Color.Transparent))
-    } else {
-        Brush.verticalGradient(listOf(SmoothColors.HomeBg, SmoothColors.HomeBg.copy(alpha = 0.92f)))
+    val bgBrush = when {
+        solidBackground -> Brush.verticalGradient(listOf(SmoothColors.HomeBg, SmoothColors.HomeBg.copy(alpha = 0.96f)))
+        hasHeroBehind -> Brush.verticalGradient(listOf(SmoothColors.GradientDark.copy(alpha = 0.78f), Color.Transparent))
+        else -> Brush.verticalGradient(listOf(SmoothColors.HomeBg.copy(alpha = 0.65f), Color.Transparent))
     }
     Row(
         modifier = modifier
@@ -76,7 +77,8 @@ fun SmoothTopBar(
             Spacer(Modifier.width(10.dp))
             Text(
                 text = "Smooth",
-                fontSize = 19.sp,
+                fontSize = 20.sp,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                 fontWeight = FontWeight.Bold,
                 color = SmoothColors.TextMain,
             )
@@ -86,8 +88,8 @@ fun SmoothTopBar(
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(SmoothColors.NavPillBg.copy(alpha = 0.78f))
-                        .border(1.dp, SmoothColors.GlassBorder, CircleShape)
+                        .background(SmoothColors.NavPillBg.copy(alpha = 0.84f))
+                        .border(1.dp, SmoothColors.Outline, CircleShape)
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -104,7 +106,7 @@ fun SmoothTopBar(
                                 text = tab.label,
                                 fontSize = 13.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) SmoothColors.TextMain else SmoothColors.TextSecondary,
+                                color = if (selected) SmoothColors.OnAccent else SmoothColors.TextSecondary,
                             )
                         }
                     }
@@ -170,7 +172,7 @@ fun SmoothTopBar(
                         ) {
                             Text(
                                 text = if (activeDownloadCount > 99) "99+" else activeDownloadCount.toString(),
-                                color = SmoothColors.TextMain,
+                                color = SmoothColors.OnAccent,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                             )

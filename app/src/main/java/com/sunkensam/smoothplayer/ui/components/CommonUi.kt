@@ -62,7 +62,7 @@ fun SmoothLogoBadge(size: Dp = 40.dp) {
         Icon(
             imageVector = SmoothIcons.Play,
             contentDescription = "Smooth Player",
-            tint = SmoothColors.TextMain,
+            tint = SmoothColors.OnAccent,
             modifier = Modifier.size(size * 0.56f),
         )
     }
@@ -99,14 +99,14 @@ fun SmoothToggle(
                 .offset(x = thumbOffset)
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(SmoothColors.TextMain),
+                .background(if (checked) SmoothColors.OnAccent else SmoothColors.TextMain),
         )
     }
 }
 
 /**
  * Custom Concept 1 seek/value slider: thin 4dp track, optional buffered track
- * and chapter markers, large crisp white thumb with orange ring.
+ * and chapter markers, large crisp white thumb with accent ring.
  */
 @Composable
 fun SmoothSeekBar(
@@ -163,14 +163,12 @@ fun SmoothSeekBar(
             val usableW = (size.width - pad * 2f).coerceAtLeast(1f)
             val corner = CornerRadius(h / 2f, h / 2f)
 
-            // Background track
             drawRoundRect(
                 color = SmoothColors.TrackBg,
                 topLeft = Offset(pad, cy - h / 2f),
                 size = Size(usableW, h),
                 cornerRadius = corner,
             )
-            // Buffered bar
             if (buffered > 0f) {
                 drawRoundRect(
                     color = SmoothColors.TrackBuffered,
@@ -179,7 +177,6 @@ fun SmoothSeekBar(
                     cornerRadius = corner,
                 )
             }
-            // Active progress bar
             val clamped = value.coerceIn(0f, 1f)
             drawRoundRect(
                 color = SmoothColors.Accent,
@@ -187,7 +184,6 @@ fun SmoothSeekBar(
                 size = Size(usableW * clamped, h),
                 cornerRadius = corner,
             )
-            // Chapter ticks (F10)
             chapterMarks.forEach { mark ->
                 val mx = pad + usableW * mark.coerceIn(0f, 1f)
                 drawRect(
@@ -196,7 +192,6 @@ fun SmoothSeekBar(
                     size = Size(2.dp.toPx(), h * 1.8f),
                 )
             }
-            // White thumb with orange ring
             val tx = pad + usableW * clamped
             val r = thumbRadius.toPx() * if (dragging) 1.18f else 1f
             drawCircle(
@@ -222,7 +217,7 @@ fun SmoothChip(
 ) {
     val bg = if (selected) SmoothColors.Accent else SmoothColors.GlassFill
     val border = if (selected) SmoothColors.Accent else SmoothColors.GlassBorder
-    val txt = if (selected) SmoothColors.TextMain else SmoothColors.TextSecondary
+    val txt = if (selected) SmoothColors.OnAccent else SmoothColors.TextSecondary
     Box(
         modifier = modifier
             .height(38.dp)
