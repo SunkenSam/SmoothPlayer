@@ -1,5 +1,6 @@
 package com.sunkensam.smoothplayer.ui.drive
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,8 +33,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +51,7 @@ import com.sunkensam.smoothplayer.data.drive.DriveFileItem
 import com.sunkensam.smoothplayer.data.drive.DriveHistoryEntry
 import com.sunkensam.smoothplayer.data.drive.EpisodeSlot
 import com.sunkensam.smoothplayer.data.drive.ShowTitleGroup
-import com.sunkensam.smoothplayer.data.drive.TmdbEpisodeMeta
+import com.sunkensam.smoothplayer.data.drive.TmdbSeasonMeta
 import com.sunkensam.smoothplayer.data.drive.TmdbImages
 import com.sunkensam.smoothplayer.data.drive.TmdbMatch
 import com.sunkensam.smoothplayer.ui.components.RoundIconAction
@@ -61,11 +62,35 @@ import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
 
 private enum class SeriesTab(val label: String) { EPISODES("Episodes"), DETAILS("Details") }
 
+// Per-title remembered season (Rahul, 2026-12-28): reopening a title
+// restores the season he was on instead of pushing him back to S1.
+// Stored in the existing Drive prefs file ("smooth_drive_v1", same file
+// DriveSettingsStoreImpl uses) under "remembered_season_<groupKey>",
+// groupKey being the title's stable Drive-folder-based key. Season 0
+// (Specials) is valid, so presence is checked with contains(), not a
+// sentinel value.
+private fun rememberedSeason(context: Context, groupKey: String): Int? {
+    val prefs = context.applicationContext
+        .getSharedPreferences("smooth_drive_v1", Context.MODE_PRIVATE)
+    val key = "remembered_season_$groupKey"
+    return if (prefs.contains(key)) prefs.getInt(key, 1) else null
+}
+
+private fun rememberSeason(context: Context, groupKey: String, season: Int) {
+    context.applicationContext
+        .getSharedPreferences("smooth_drive_v1", Context.MODE_PRIVATE)
+        .edit()
+        .putInt("remembered_season_$groupKey", season)
+        .apply()
+}
+
 @Composable
 fun SeriesDetailScreen(
     group: ShowTitleGroup,
     match: TmdbMatch?,
-    episodeMeta: List<TmdbEpisodeMeta>,
+    // Season-level TMDB metadata only (locked scope): episode listing,
+    // titles and rows come from Drive folders/filenames, never TMDB.
+    seasonMeta: Map<Int, TmdbSeasonMeta> = emptyMap(),
     filesById: Map<String, DriveFileItem>,
     downloads: Map<String, DownloadRecord>,
     historyByFileId: Map<String, DriveHistoryEntry>,
@@ -79,10 +104,22 @@ fun SeriesDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val title = driveDisplayTitle(group, match)
+    val context = LocalContext.current
     var tabName by rememberSaveable(group.groupKey) { mutableStateOf(SeriesTab.EPISODES.name) }
     val tab = SeriesTab.values().firstOrNull { it.name == tabName } ?: SeriesTab.EPISODES
+    // Restore the remembered season for this title; if it no longer
+    // exists in the title's seasons, fall back to the first available.
     var selectedSeason by rememberSaveable(group.groupKey) {
-        mutableIntStateOf(group.seasonNumbers.firstOrNull() ?: 1)
+        mutableIntStateOf(
+            rememberedSeason(context, group.groupKey)
+                ?.takeIf { it in group.seasonNumbers }
+                ?: group.seasonNumbers.firstOrNull()
+                ?: 1
+        )
+    }
+    fun selectSeason(number: Int) {
+        selectedSeason = number
+        rememberSeason(context, group.groupKey, number)
     }
     // Keep the selection valid if the group changes under us.
     val season = if (selectedSeason in group.seasonNumbers) {
@@ -109,13 +146,10 @@ fun SeriesDetailScreen(
     val seasonSlots = remember(group, season) {
         (group.seasons[season] ?: emptyList()).sortedBy { it.episode }
     }
-    val seasonMeta = remember(episodeMeta, season) {
-        episodeMeta.filter { it.seasonNumber == season }
-            .associateBy { it.episodeNumber }
+    val episodeNumbers = remember(seasonSlots) {
+        seasonSlots.map { it.episode }.distinct().sorted()
     }
-    val episodeNumbers = remember(seasonSlots, seasonMeta) {
-        (seasonSlots.map { it.episode } + seasonMeta.keys).distinct().sorted()
-    }
+    val currentSeasonMeta = seasonMeta[season]
 
     LazyColumn(
         modifier = modifier
@@ -219,6 +253,8 @@ fun SeriesDetailScreen(
                             enabled = resume != null,
                             onClick = {
                                 if (resume != null) {
+                                    // Playback season becomes the remembered one.
+                                    selectSeason(resume.season)
                                     onPlayFile(
                                         resume.primaryFileId,
                                         title,
@@ -282,11 +318,25 @@ fun SeriesDetailScreen(
                         ) {
                             group.seasonNumbers.forEach { number ->
                                 SmoothChip(
-                                    label = if (number == 0) "Specials" else "Season $number",
+                                    label = seasonMeta[number]?.name
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: if (number == 0) "Specials" else "Season $number",
                                     selected = season == number,
-                                    onClick = { selectedSeason = number },
+                                    onClick = { selectSeason(number) },
                                 )
                             }
+                        }
+                        currentSeasonMeta?.overview?.takeIf { it.isNotBlank() }?.let { overview ->
+                            Text(
+                                text = overview,
+                                color = SmoothColors.TextSecondary,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                modifier = Modifier.padding(
+                                    horizontal = SmoothDimens.SpaceLg,
+                                    vertical = SmoothDimens.SpaceSm,
+                                ),
+                            )
                         }
                         Spacer(Modifier.height(SmoothDimens.SpaceMd))
                     }
@@ -301,20 +351,17 @@ fun SeriesDetailScreen(
                         )
                     }
                 }
-                items(episodeNumbers, key = { "ep-$season-$it" }) { episode ->
-                    val slot = seasonSlots.firstOrNull { it.episode == episode }
-                    val meta = seasonMeta[episode]
+                items(seasonSlots, key = { "ep-${it.season}-${it.episode}-${it.primaryFileId}" }) { slot ->
                     Box(modifier = Modifier.padding(horizontal = SmoothDimens.SpaceLg)) {
-                        if (slot == null) {
-                            MissingEpisodeRow(season = season, episode = episode, meta = meta)
-                        } else {
                             EpisodeRow(
                                 slot = slot,
-                                meta = meta,
+                                posterPath = currentSeasonMeta?.posterPath ?: match?.posterPath,
                                 file = filesById[slot.primaryFileId],
                                 download = downloads[slot.primaryFileId],
                                 history = historyByFileId[slot.primaryFileId],
                                 onPlay = {
+                                    // Playback season becomes the remembered one.
+                                    selectSeason(slot.season)
                                     onPlayFile(
                                         slot.primaryFileId,
                                         title,
@@ -326,7 +373,6 @@ fun SeriesDetailScreen(
                                     onMarkWatched(listOf(slot.primaryFileId), watched)
                                 },
                             )
-                        }
                     }
                 }
                 if (group.extraFileIds.isNotEmpty()) {
@@ -416,7 +462,7 @@ fun SeriesDetailScreen(
 @Composable
 private fun EpisodeRow(
     slot: EpisodeSlot,
-    meta: TmdbEpisodeMeta?,
+    posterPath: String?,
     file: DriveFileItem?,
     download: DownloadRecord?,
     history: DriveHistoryEntry?,
@@ -425,8 +471,9 @@ private fun EpisodeRow(
     onToggleWatched: (Boolean) -> Unit,
 ) {
     val watched = history?.finished == true
-    val episodeTitle = meta?.name?.takeIf { it.isNotBlank() }
-        ?: file?.name?.takeIf { it.isNotBlank() }
+    // Episode title from the Drive filename only (locked TMDB scope).
+    val episodeTitle = file?.name?.substringBeforeLast('.')
+        ?.takeIf { it.isNotBlank() }
         ?: "Episode ${slot.episode}"
     Column(
         modifier = Modifier
@@ -439,11 +486,11 @@ private fun EpisodeRow(
     ) {
         Row(verticalAlignment = Alignment.Top) {
             TmdbArtwork(
-                url = TmdbImages.stillUrl(meta?.stillPath),
+                url = TmdbImages.posterUrl(posterPath),
                 title = episodeTitle,
                 modifier = Modifier
-                    .width(112.dp)
-                    .aspectRatio(16f / 9f)
+                    .width(64.dp)
+                    .aspectRatio(2f / 3f)
                     .clip(RoundedCornerShape(10.dp)),
             )
             Spacer(Modifier.width(12.dp))
@@ -458,29 +505,16 @@ private fun EpisodeRow(
                 )
                 val metaLine = driveMetaLine(
                     listOf(
-                        meta?.airDate?.takeIf { it.isNotBlank() },
-                        driveRuntimeText(meta?.runtimeMinutes)
-                            ?: file?.durationMs?.takeIf { it > 0L }
-                                ?.let { MediaFormat.formatDuration(it) },
-                        driveRatingText(meta?.rating)?.let { "TMDB $it" },
+                        file?.durationMs?.takeIf { it > 0L }
+                            ?.let { MediaFormat.formatDuration(it) },
                         file?.sizeBytes?.takeIf { it > 0L }
                             ?.let { MediaFormat.formatSize(it) },
+                        if (download?.isDownloaded == true) "Downloaded" else null,
                     ),
                 )
                 if (metaLine.isNotBlank()) {
                     Spacer(Modifier.height(3.dp))
                     Text(metaLine, color = SmoothColors.TextSecondary, fontSize = 12.sp)
-                }
-                meta?.overview?.takeIf { it.isNotBlank() }?.let { overview ->
-                    Spacer(Modifier.height(5.dp))
-                    Text(
-                        text = overview,
-                        color = SmoothColors.TextSecondary,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
                 if (slot.variantFileIds.isNotEmpty()) {
                     Spacer(Modifier.height(5.dp))
@@ -525,53 +559,6 @@ private fun EpisodeRow(
         if (download?.state == DownloadState.DOWNLOADING) {
             Spacer(Modifier.height(10.dp))
             DriveProgressBar(download.progressFraction)
-        }
-    }
-}
-
-@Composable
-private fun MissingEpisodeRow(season: Int, episode: Int, meta: TmdbEpisodeMeta?) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 10.dp)
-            .alpha(0.55f)
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
-            .padding(12.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        TmdbArtwork(
-            url = TmdbImages.stillUrl(meta?.stillPath),
-            title = meta?.name ?: "Episode $episode",
-            modifier = Modifier
-                .width(112.dp)
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(10.dp)),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "${driveEpisodeLabel(season, episode)}  •  " +
-                    (meta?.name?.takeIf { it.isNotBlank() } ?: "Episode $episode"),
-                color = SmoothColors.TextSecondary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(4.dp))
-            DriveBadge("Not in Drive")
-            val metaLine = driveMetaLine(
-                listOf(
-                    meta?.airDate?.takeIf { it.isNotBlank() },
-                    driveRuntimeText(meta?.runtimeMinutes),
-                ),
-            )
-            if (metaLine.isNotBlank()) {
-                Spacer(Modifier.height(5.dp))
-                Text(metaLine, color = SmoothColors.TextTertiary, fontSize = 12.sp)
-            }
         }
     }
 }

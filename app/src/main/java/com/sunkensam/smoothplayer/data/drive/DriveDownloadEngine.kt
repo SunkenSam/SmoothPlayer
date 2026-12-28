@@ -85,6 +85,9 @@ class DriveDownloadEngine(
         persist()
     }
 
+    override fun retry(fileId: String) = resume(fileId)
+    @Synchronized override fun delete(fileId: String) = cancel(fileId)
+
     override fun localFileFor(fileId: String): String? =
         _downloads.value.firstOrNull { it.fileId == fileId && it.state == DownloadState.DONE }
             ?.localPath?.takeIf { File(it).exists() }
@@ -134,7 +137,7 @@ class DriveDownloadEngine(
                 }
                 val append = offset > 0 && code == 206
                 var written = if (append) offset else 0L
-                var lastPersist = 0L
+                var lastPersist = 0L; var lastBytes = written; var lastTime = System.currentTimeMillis(); var speed = 0L
                 RandomAccessFile(target, "rw").use { raf ->
                     raf.seek(written)
                     if (!append) raf.setLength(0)
@@ -148,8 +151,12 @@ class DriveDownloadEngine(
                             val now = System.currentTimeMillis()
                             if (now - lastPersist > 1000) {
                                 lastPersist = now
+                                val inst = (written - lastBytes) * 1000 / (now - lastTime).coerceAtLeast(1)
+                                speed = if (speed == 0L) inst else (speed * 3 + inst) / 4
+                                lastBytes = written; lastTime = now
+                                val eta = if (speed > 0 && record.sizeBytes > written) (record.sizeBytes - written) / speed else -1L
                                 update(file.fileId) {
-                                    it.copy(downloadedBytes = written, updatedAtMs = now)
+                                    it.copy(downloadedBytes = written, speedBytesPerSec = speed, etaSeconds = eta, updatedAtMs = now)
                                 }
                             }
                         }
@@ -168,7 +175,7 @@ class DriveDownloadEngine(
                 fail(file.fileId, "Checksum mismatch — download again"); return
             }
             record = record.copy(
-                state = DownloadState.DONE, downloadedBytes = finalSize,
+                state = DownloadState.DONE, downloadedBytes = finalSize, speedBytesPerSec = 0, etaSeconds = 0,
                 sizeBytes = if (record.sizeBytes > 0) record.sizeBytes else finalSize,
                 error = null, updatedAtMs = System.currentTimeMillis(),
             )

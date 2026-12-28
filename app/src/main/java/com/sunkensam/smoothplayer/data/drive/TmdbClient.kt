@@ -19,6 +19,13 @@ import java.net.URLEncoder
  * ever called — titles not in the user's selected Drive folders do not
  * exist in this app.
  *
+ * Scope (locked by Rahul, 2026-12-28): TMDB is used only for the title
+ * cover/backdrop and season-level grouping. Episode titles, stills,
+ * overviews, ratings and air dates are never read from TMDB — episode
+ * listing comes from the Drive folders/filenames. The season endpoint
+ * response's episode array is therefore not parsed beyond its length
+ * (season episode count).
+ *
  * The read-access token comes from Asterion's encrypted SecureStore via
  * [tokenProvider]; it is sent as a Bearer header and never logged. Crash
  * logs must redact Authorization headers (see PATCH.md).
@@ -81,12 +88,12 @@ class TmdbClient(
         }
     }
 
-    /** Season + episode metadata for one season of a matched show. */
+    /** Season-level metadata only for one season of a matched show. */
     suspend fun season(
         groupKey: String,
         tmdbId: Int,
         seasonNumber: Int,
-    ): Result<Pair<TmdbSeasonMeta, List<TmdbEpisodeMeta>>> {
+    ): Result<TmdbSeasonMeta> {
         val path = "/tv/$tmdbId/season/$seasonNumber"
         return when (val r = get(path, mapOf("language" to "en-US"))) {
             is Result.Ok -> Result.Ok(parseSeason(r.value, groupKey, tmdbId, seasonNumber))
@@ -243,28 +250,11 @@ class TmdbClient(
         groupKey: String,
         tmdbId: Int,
         seasonNumber: Int,
-    ): Pair<TmdbSeasonMeta, List<TmdbEpisodeMeta>> {
-        val now = System.currentTimeMillis()
-        val episodes = mutableListOf<TmdbEpisodeMeta>()
-        json.optJSONArray("episodes")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                episodes += TmdbEpisodeMeta(
-                    groupKey = groupKey,
-                    tmdbId = tmdbId,
-                    seasonNumber = o.optInt("season_number", seasonNumber),
-                    episodeNumber = o.optInt("episode_number", 0),
-                    name = o.optString("name"),
-                    overview = o.optString("overview"),
-                    stillPath = o.optStringOrNull("still_path"),
-                    airDate = o.optStringOrNull("air_date"),
-                    runtimeMinutes = o.optIntOrNull("runtime"),
-                    rating = o.optDoubleOrNull("vote_average"),
-                    fetchedAtMs = now,
-                )
-            }
-        }
-        val meta = TmdbSeasonMeta(
+    ): TmdbSeasonMeta {
+        // Season-level fields only. The episodes array is deliberately not
+        // parsed (locked scope: no TMDB episode data); only its length is
+        // kept as the season's episode count for grouping display.
+        return TmdbSeasonMeta(
             groupKey = groupKey,
             tmdbId = tmdbId,
             seasonNumber = json.optInt("season_number", seasonNumber),
@@ -272,10 +262,9 @@ class TmdbClient(
             overview = json.optString("overview"),
             posterPath = json.optStringOrNull("poster_path"),
             airDate = json.optStringOrNull("air_date"),
-            episodeCount = episodes.size,
-            fetchedAtMs = now,
+            episodeCount = json.optJSONArray("episodes")?.length() ?: 0,
+            fetchedAtMs = System.currentTimeMillis(),
         )
-        return meta to episodes
     }
 
     private fun yearOf(date: String?): Int? =
@@ -295,7 +284,6 @@ object TmdbImages {
 
     fun posterUrl(path: String?): String? = url(path, "w500")
     fun backdropUrl(path: String?): String? = url(path, "w1280")
-    fun stillUrl(path: String?): String? = url(path, "w300")
 
     private fun url(path: String?, size: String): String? {
         if (path.isNullOrBlank()) return null

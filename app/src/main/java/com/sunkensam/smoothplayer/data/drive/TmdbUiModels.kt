@@ -41,7 +41,7 @@ data class TmdbMatch(
     val candidatesTried: List<String> = emptyList(),
 )
 
-/** Cached TMDB season metadata for a matched show. */
+/** Cached TMDB season-level metadata for a matched show (no episode data). */
 data class TmdbSeasonMeta(
     val groupKey: String,
     val tmdbId: Int,
@@ -51,21 +51,6 @@ data class TmdbSeasonMeta(
     val posterPath: String? = null,
     val airDate: String? = null,
     val episodeCount: Int = 0,
-    val fetchedAtMs: Long = 0L,
-)
-
-/** Cached TMDB episode metadata; joined to files by season/episode. */
-data class TmdbEpisodeMeta(
-    val groupKey: String,
-    val tmdbId: Int,
-    val seasonNumber: Int,
-    val episodeNumber: Int,
-    val name: String = "",
-    val overview: String = "",
-    val stillPath: String? = null,
-    val airDate: String? = null,
-    val runtimeMinutes: Int? = null,
-    val rating: Double? = null,
     val fetchedAtMs: Long = 0L,
 )
 

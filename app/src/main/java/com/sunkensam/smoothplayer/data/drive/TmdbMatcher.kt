@@ -10,8 +10,10 @@ import kotlin.math.max
  * Auto/manual TMDB matching over parser groups, persisted through
  * Asterion's landed stores: TmdbCacheStore (TmdbCacheEntry, extra match
  * fields in rawJson) and OverrideStore (one TmdbOverride per groupKey).
- * Season/episode metadata has no landed store, so it lives in
- * [JsonTmdbSeasonStore] (JSON file, HistoryStore precedent).
+ * Season-level metadata has no landed store, so it lives in
+ * [JsonTmdbSeasonStore] (JSON file, HistoryStore precedent). TMDB scope
+ * is title cover/backdrop + season grouping only (locked 2026-12-28):
+ * no episode metadata is fetched or stored.
  *
  * Rules: manual matches/overrides are sticky and never overwritten by
  * auto re-matching; below-threshold titles stay unmatched (folder name +
@@ -179,7 +181,7 @@ class TmdbMatcher(
         }
     }
 
-    /** Fetches/caches season+episode metadata for seasons present on Drive. */
+    /** Fetches/caches season-level metadata for seasons present on Drive. */
     suspend fun fetchSeasons(group: ShowTitleGroup, tmdbId: Int) {
         for (season in group.seasonNumbers) {
             if (season < 0) continue
@@ -191,14 +193,16 @@ class TmdbMatcher(
             }
             val r = client.season(group.groupKey, tmdbId, season)
             if (r is TmdbClient.Result.Ok) {
-                seasonStore.putSeasonMeta(r.value.first)
-                seasonStore.putEpisodeMeta(r.value.second)
+                seasonStore.putSeasonMeta(r.value)
             }
         }
     }
 
-    fun episodeMeta(groupKey: String): List<TmdbEpisodeMeta> =
-        seasonStore.episodeMeta(groupKey)
+    /** Season-level TMDB metadata for [group], keyed by season number. */
+    fun seasonMeta(group: ShowTitleGroup): Map<Int, TmdbSeasonMeta> =
+        group.seasonNumbers.mapNotNull { season ->
+            seasonStore.seasonMeta(group.groupKey, season)?.let { season to it }
+        }.toMap()
 
     // -- manual re-match -----------------------------------------------------
 
@@ -362,14 +366,21 @@ class TmdbMatcher(
 }
 
 /**
- * Season/episode metadata JSON store (no landed equivalent). Same
- * SharedPreferences-JSON precedent as HistoryStore.
+ * Season-level metadata JSON store (no landed equivalent). Same
+ * SharedPreferences-JSON precedent as HistoryStore. Any episode metadata
+ * cached by earlier builds is purged on first use (locked TMDB scope).
  */
 class JsonTmdbSeasonStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("smooth_drive_tmdb_v1", Context.MODE_PRIVATE)
     private var seasonsCache: MutableMap<String, TmdbSeasonMeta>? = null
-    private var episodesCache: MutableMap<String, MutableList<TmdbEpisodeMeta>>? = null
+
+    init {
+        // Purge TMDB episode metadata cached by pre-scope-fix builds.
+        if (prefs.contains(KEY_EPISODES_LEGACY)) {
+            prefs.edit().remove(KEY_EPISODES_LEGACY).apply()
+        }
+    }
 
     @Synchronized
     private fun readArray(key: String): JSONArray {
@@ -428,69 +439,11 @@ class JsonTmdbSeasonStore(context: Context) {
         prefs.edit().putString(KEY_SEASONS, arr.toString()).apply()
     }
 
-    @Synchronized
-    private fun episodes(): MutableMap<String, MutableList<TmdbEpisodeMeta>> {
-        episodesCache?.let { return it }
-        val map = mutableMapOf<String, MutableList<TmdbEpisodeMeta>>()
-        val arr = readArray(KEY_EPISODES)
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val meta = TmdbEpisodeMeta(
-                groupKey = o.optString("groupKey"),
-                tmdbId = o.optInt("tmdbId"),
-                seasonNumber = o.optInt("seasonNumber"),
-                episodeNumber = o.optInt("episodeNumber"),
-                name = o.optString("name"),
-                overview = o.optString("overview"),
-                stillPath = o.optStringOrNull("stillPath"),
-                airDate = o.optStringOrNull("airDate"),
-                runtimeMinutes = o.optIntOrNull("runtimeMinutes"),
-                rating = o.optDoubleOrNull("rating"),
-                fetchedAtMs = o.optLong("fetchedAtMs"),
-            )
-            if (meta.groupKey.isNotBlank()) {
-                map.getOrPut(meta.groupKey) { mutableListOf() } += meta
-            }
-        }
-        episodesCache = map
-        return map
-    }
-
-    fun episodeMeta(groupKey: String): List<TmdbEpisodeMeta> =
-        episodes()[groupKey]?.toList().orEmpty()
-
-    @Synchronized
-    fun putEpisodeMeta(meta: List<TmdbEpisodeMeta>) {
-        if (meta.isEmpty()) return
-        val map = episodes()
-        val groupKey = meta.first().groupKey
-        val replacedSeasons = meta.map { it.seasonNumber }.toSet()
-        val kept = map[groupKey].orEmpty().filterNot { it.seasonNumber in replacedSeasons }
-        map[groupKey] = (kept + meta).toMutableList()
-        val arr = JSONArray()
-        map.values.flatten().forEach { m ->
-            arr.put(JSONObject().apply {
-                put("groupKey", m.groupKey)
-                put("tmdbId", m.tmdbId)
-                put("seasonNumber", m.seasonNumber)
-                put("episodeNumber", m.episodeNumber)
-                put("name", m.name)
-                put("overview", m.overview)
-                m.stillPath?.let { put("stillPath", it) }
-                m.airDate?.let { put("airDate", it) }
-                m.runtimeMinutes?.let { put("runtimeMinutes", it) }
-                m.rating?.let { put("rating", it) }
-                put("fetchedAtMs", m.fetchedAtMs)
-            })
-        }
-        prefs.edit().putString(KEY_EPISODES, arr.toString()).apply()
-    }
-
     private fun seasonKey(groupKey: String, season: Int) = "$groupKey#$season"
 
     companion object {
         private const val KEY_SEASONS = "tmdb_seasons_json"
-        private const val KEY_EPISODES = "tmdb_episodes_json"
+        private const val KEY_EPISODES_LEGACY = "tmdb_episodes_json"
     }
 }
 

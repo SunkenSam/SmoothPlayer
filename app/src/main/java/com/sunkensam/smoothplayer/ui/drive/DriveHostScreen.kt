@@ -40,6 +40,7 @@ private sealed interface DriveRoute {
     data object Home : DriveRoute
     data object Picker : DriveRoute
     data object Settings : DriveRoute
+    data object Downloads : DriveRoute
     data class Detail(val groupKey: String) : DriveRoute
 }
 
@@ -194,7 +195,65 @@ fun DriveHostScreen(
                 },
                 onOpenFolderPicker = { loadFolders(); route = DriveRoute.Picker },
                 onOpenSettings = { route = DriveRoute.Settings },
+                onOpenDownloads = { route = DriveRoute.Downloads },
             )
+            DriveRoute.Downloads -> {
+                // Host-joined library context for download rows: group
+                // title + TMDB title cover per file, when known.
+                val titleByFileId = remember(groups, matches) {
+                    val out = mutableMapOf<String, String>()
+                    groups.forEach { g ->
+                        val title = matches[g.groupKey]?.title
+                            ?.takeIf { it.isNotBlank() } ?: g.displayTitle
+                        val ids = when (g) {
+                            is ShowTitleGroup -> g.seasons.values.flatten()
+                                .flatMap { listOf(it.primaryFileId) + it.variantFileIds } +
+                                g.extraFileIds + g.movieFileIds + g.unclassifiedFileIds
+                            is MovieLibraryGroup -> g.fileIdsInPlayOrder + g.variantFileIds
+                        }
+                        ids.forEach { out[it] = title }
+                    }
+                    out
+                }
+                val posterByFileId = remember(groups, matches) {
+                    val out = mutableMapOf<String, String?>()
+                    groups.forEach { g ->
+                        val poster = matches[g.groupKey]?.posterPath
+                        val ids = when (g) {
+                            is ShowTitleGroup -> g.seasons.values.flatten()
+                                .flatMap { listOf(it.primaryFileId) + it.variantFileIds } +
+                                g.extraFileIds + g.movieFileIds + g.unclassifiedFileIds
+                            is MovieLibraryGroup -> g.fileIdsInPlayOrder + g.variantFileIds
+                        }
+                        ids.forEach { out[it] = poster }
+                    }
+                    out
+                }
+                DownloadsScreen(
+                    downloads = downloadsList,
+                    titleByFileId = titleByFileId,
+                    posterByFileId = posterByFileId,
+                    onBack = { route = DriveRoute.Home },
+                    onPlay = { record ->
+                        // PlayerActivity prefers the local downloaded file
+                        // for a Drive id, so this plays offline.
+                        val queue = downloadsList
+                            .filter { it.state == com.sunkensam.smoothplayer.data.drive.DownloadState.DONE }
+                            .map { it.fileId }
+                        onPlayDriveFile(
+                            record.fileId,
+                            titleByFileId[record.fileId] ?: record.name,
+                            "",
+                            queue.ifEmpty { listOf(record.fileId) },
+                        )
+                    },
+                    onPause = { graph.downloads.pause(it) },
+                    onResume = { graph.downloads.resume(it) },
+                    onRetry = { graph.downloads.retry(it) },
+                    onCancel = { graph.downloads.cancel(it) },
+                    onDelete = { graph.downloads.delete(it) },
+                )
+            }
             DriveRoute.Picker -> FolderPickerScreen(
                 availableFolders = availableFolders,
                 selected = settings.selectedFolders,
@@ -232,8 +291,8 @@ fun DriveHostScreen(
                         is ShowTitleGroup -> SeriesDetailScreen(
                             group = group,
                             match = matches[group.groupKey],
-                            episodeMeta = remember(group.groupKey, matchTick, matches) {
-                                graph.matcher.episodeMeta(group.groupKey)
+                            seasonMeta = remember(group.groupKey, matchTick, matches) {
+                                graph.matcher.seasonMeta(group)
                             },
                             filesById = filesById,
                             downloads = downloads,

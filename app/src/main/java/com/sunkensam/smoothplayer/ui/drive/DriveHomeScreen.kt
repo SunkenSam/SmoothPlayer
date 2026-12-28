@@ -379,6 +379,7 @@ fun DriveHomeScreen(
     onPlayFile: (fileId: String, title: String, episodeLabel: String) -> Unit,
     onOpenFolderPicker: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenDownloads: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -446,6 +447,35 @@ fun DriveHomeScreen(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
+                    Box {
+                        RoundIconAction(
+                            icon = SmoothIcons.Queue,
+                            contentDescription = "Downloads",
+                            onClick = onOpenDownloads,
+                            background = SmoothColors.GlassFill,
+                        )
+                        val activeDownloads = downloads.values.count {
+                            it.state == com.sunkensam.smoothplayer.data.drive.DownloadState.DOWNLOADING ||
+                                it.state == com.sunkensam.smoothplayer.data.drive.DownloadState.QUEUED
+                        }
+                        if (activeDownloads > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .clip(CircleShape)
+                                    .background(SmoothColors.Accent)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            ) {
+                                Text(
+                                    text = activeDownloads.toString(),
+                                    color = SmoothColors.TextMain,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
                     RoundIconAction(
                         icon = SmoothIcons.Folder,
                         contentDescription = "Choose folders",
