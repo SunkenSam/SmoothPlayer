@@ -3,10 +3,15 @@ package com.sunkensam.smoothplayer.ui.drive
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,9 +19,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sunkensam.smoothplayer.SmoothPlayerApp
 import com.sunkensam.smoothplayer.data.HomeTab
@@ -29,32 +37,36 @@ import com.sunkensam.smoothplayer.data.drive.MovieLibraryGroup
 import com.sunkensam.smoothplayer.data.drive.SelectedFolder
 import com.sunkensam.smoothplayer.data.drive.ShowTitleGroup
 import com.sunkensam.smoothplayer.data.drive.TmdbMatch
-import com.sunkensam.smoothplayer.data.drive.TmdbMediaType
 import com.sunkensam.smoothplayer.data.drive.TmdbSearchResult
+import com.sunkensam.smoothplayer.data.drive.downloadMetaByFileId
 import com.sunkensam.smoothplayer.data.drive.toDriveHistoryEntry
+import com.sunkensam.smoothplayer.ui.components.RoundIconAction
+import com.sunkensam.smoothplayer.ui.home.AppRoute
+import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private sealed interface DriveRoute {
-    data object Home : DriveRoute
-    data object Picker : DriveRoute
-    data object Settings : DriveRoute
-    data object Downloads : DriveRoute
-    data class Detail(val groupKey: String) : DriveRoute
-}
-
 /**
- * Integration host (Asterion): assembles parser + matcher over the landed
- * Drive data layer and routes Anvil's screens. Playback, downloads,
- * watch-later and mark-watched are wired to the real stores here.
+ * Integration host for the Drive tab screens. Navigation route is owned by
+ * [com.sunkensam.smoothplayer.ui.home.HomeViewModel]'s saveable back stack
+ * so Back and rotation preserve the exact Drive screen and season.
+ * DownloadsScreen is hosted at top level in MainActivity.
  */
 @Composable
 fun DriveHostScreen(
+    currentRoute: AppRoute,
+    onNavigate: (AppRoute) -> Unit,
+    onBack: () -> Unit,
+    onReplaceTop: (AppRoute) -> Unit,
     onPlayDriveFile: (fileId: String, title: String, episodeLabel: String, queueFileIds: List<String>) -> Unit,
-    onExit: () -> Unit,
     onSelectTab: (HomeTab) -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
+    showBellBadge: Boolean = false,
+    onBellClick: () -> Unit = {},
+    activeDownloadCount: Int = 0,
+    downloadProgress: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -69,7 +81,6 @@ fun DriveHostScreen(
     val historyEntries by app.historyStore.entries.collectAsStateWithLifecycle()
     val watchLater by app.historyStore.watchLater.collectAsStateWithLifecycle()
 
-    var route by remember { mutableStateOf<DriveRoute>(DriveRoute.Home) }
     var groups by remember { mutableStateOf<List<LibraryTitleGroup>>(emptyList()) }
     var matches by remember { mutableStateOf<Map<String, TmdbMatch>>(emptyMap()) }
     var reMatchGroup by remember { mutableStateOf<LibraryTitleGroup?>(null) }
@@ -94,7 +105,7 @@ fun DriveHostScreen(
         }
     }
 
-    // First entry: scan if signed in and folders selected but index empty/stale.
+    // First entry: scan if signed in and folders selected.
     LaunchedEffect(Unit) {
         if (settings.selectedFolders.isNotEmpty()) {
             scope.launch(Dispatchers.IO) { graph.library.scan() }
@@ -133,10 +144,8 @@ fun DriveHostScreen(
     }
 
     fun download(fileIds: List<String>) {
-        // Stamp series/season grouping metadata at enqueue time so the
-        // completed downloads club correctly on the Home page.
-        val metaByFileId = com.sunkensam.smoothplayer.data.drive
-            .downloadMetaByFileId(groups, matches)
+        // Stamp series/season grouping metadata (including backdropPath) at enqueue time.
+        val metaByFileId = downloadMetaByFileId(groups, matches)
         fileIds.forEach { id ->
             filesById[id]?.let {
                 graph.downloads.enqueue(it, settings.downloadsWifiOnly, metaByFileId[id])
@@ -164,8 +173,6 @@ fun DriveHostScreen(
         scope.launch(Dispatchers.IO) {
             try {
                 val out = mutableListOf<DriveFolderNode>()
-                // BFS from My Drive root, depth 3, capped — enough to pick
-                // branch/show folders without walking the whole Drive.
                 var frontier = listOf("root" to emptyList<String>())
                 var depth = 0
                 while (frontier.isNotEmpty() && depth < 3 && out.size < 400) {
@@ -187,83 +194,15 @@ fun DriveHostScreen(
         }
     }
 
+    LaunchedEffect(currentRoute) {
+        if (currentRoute == AppRoute.FolderPicker && availableFolders.isEmpty()) {
+            loadFolders()
+        }
+    }
+
     Box(modifier.fillMaxSize().background(SmoothColors.HomeBg)) {
-        when (val r = route) {
-            DriveRoute.Home -> DriveHomeScreen(
-                groups = groups,
-                matches = matches,
-                downloads = downloads,
-                history = driveHistory,
-                scanState = scanState,
-                onOpenGroup = { route = DriveRoute.Detail(it.groupKey) },
-                onPlayFile = { fileId, title, label ->
-                    play(fileId, title, label, groups.firstOrNull { g ->
-                        queueFor(g).contains(fileId)
-                    })
-                },
-                onOpenFolderPicker = { loadFolders(); route = DriveRoute.Picker },
-                onOpenSettings = { route = DriveRoute.Settings },
-                onOpenDownloads = { route = DriveRoute.Downloads },
-                onSelectTab = onSelectTab,
-            )
-            DriveRoute.Downloads -> {
-                // Host-joined library context for download rows: group
-                // title + TMDB title cover per file, when known.
-                val titleByFileId = remember(groups, matches) {
-                    val out = mutableMapOf<String, String>()
-                    groups.forEach { g ->
-                        val title = matches[g.groupKey]?.title
-                            ?.takeIf { it.isNotBlank() } ?: g.displayTitle
-                        val ids = when (g) {
-                            is ShowTitleGroup -> g.seasons.values.flatten()
-                                .flatMap { listOf(it.primaryFileId) + it.variantFileIds } +
-                                g.extraFileIds + g.movieFileIds + g.unclassifiedFileIds
-                            is MovieLibraryGroup -> g.fileIdsInPlayOrder + g.variantFileIds
-                        }
-                        ids.forEach { out[it] = title }
-                    }
-                    out
-                }
-                val posterByFileId = remember(groups, matches) {
-                    val out = mutableMapOf<String, String?>()
-                    groups.forEach { g ->
-                        val poster = matches[g.groupKey]?.posterPath
-                        val ids = when (g) {
-                            is ShowTitleGroup -> g.seasons.values.flatten()
-                                .flatMap { listOf(it.primaryFileId) + it.variantFileIds } +
-                                g.extraFileIds + g.movieFileIds + g.unclassifiedFileIds
-                            is MovieLibraryGroup -> g.fileIdsInPlayOrder + g.variantFileIds
-                        }
-                        ids.forEach { out[it] = poster }
-                    }
-                    out
-                }
-                DownloadsScreen(
-                    downloads = downloadsList,
-                    titleByFileId = titleByFileId,
-                    posterByFileId = posterByFileId,
-                    onBack = { route = DriveRoute.Home },
-                    onPlay = { record ->
-                        // PlayerActivity prefers the local downloaded file
-                        // for a Drive id, so this plays offline.
-                        val queue = downloadsList
-                            .filter { it.state == com.sunkensam.smoothplayer.data.drive.DownloadState.DONE }
-                            .map { it.fileId }
-                        onPlayDriveFile(
-                            record.fileId,
-                            titleByFileId[record.fileId] ?: record.name,
-                            "",
-                            queue.ifEmpty { listOf(record.fileId) },
-                        )
-                    },
-                    onPause = { graph.downloads.pause(it) },
-                    onResume = { graph.downloads.resume(it) },
-                    onRetry = { graph.downloads.retry(it) },
-                    onCancel = { graph.downloads.cancel(it) },
-                    onDelete = { graph.downloads.delete(it) },
-                )
-            }
-            DriveRoute.Picker -> FolderPickerScreen(
+        when (currentRoute) {
+            AppRoute.FolderPicker -> FolderPickerScreen(
                 availableFolders = availableFolders,
                 selected = settings.selectedFolders,
                 scanState = scanState,
@@ -278,22 +217,49 @@ fun DriveHostScreen(
                     graph.settingsStore.setSelectedFolders(next)
                 },
                 onDone = {
-                    route = DriveRoute.Home
+                    onBack()
                     scope.launch(Dispatchers.IO) { graph.library.scan(force = true) }
                 },
-                onBack = { route = DriveRoute.Home },
+                onBack = onBack,
             )
-            DriveRoute.Settings -> Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            AppRoute.DriveSettings -> Column(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
             ) {
+                Row(
+                    modifier = Modifier.padding(bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RoundIconAction(
+                        icon = SmoothIcons.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = onBack,
+                        background = SmoothColors.GlassFill,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "Drive Settings",
+                        color = SmoothColors.TextMain,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 DriveSettingsSection(onOpenFolderPicker = {
-                    loadFolders(); route = DriveRoute.Picker
+                    loadFolders()
+                    onNavigate(AppRoute.FolderPicker)
                 })
             }
-            is DriveRoute.Detail -> {
-                val group = groups.firstOrNull { it.groupKey == r.groupKey }
+            is AppRoute.DriveDetail -> {
+                val group = groups.firstOrNull { it.groupKey == currentRoute.groupKey }
                 if (group == null) {
-                    LaunchedEffect(r.groupKey) { route = DriveRoute.Home }
+                    if (groups.isNotEmpty()) {
+                        LaunchedEffect(currentRoute.groupKey, groups.size) {
+                            onReplaceTop(AppRoute.Tab(HomeTab.DRIVE))
+                        }
+                    }
                 } else {
                     val savedKey = "drive-group:${group.groupKey}"
                     when (group) {
@@ -307,7 +273,7 @@ fun DriveHostScreen(
                             downloads = downloads,
                             historyByFileId = historyByFileId,
                             isSaved = savedKey in watchLater,
-                            onBack = { route = DriveRoute.Home },
+                            onBack = onBack,
                             onPlayFile = { id, t, l -> play(id, t, l, group) },
                             onDownloadFiles = { download(it) },
                             onMarkWatched = { ids, watched -> markWatched(ids, watched) },
@@ -321,7 +287,7 @@ fun DriveHostScreen(
                             downloads = downloads,
                             historyByFileId = historyByFileId,
                             isSaved = savedKey in watchLater,
-                            onBack = { route = DriveRoute.Home },
+                            onBack = onBack,
                             onPlayFile = { id, t, l -> play(id, t, l, group) },
                             onDownloadFiles = { download(it) },
                             onToggleSaved = { app.historyStore.toggleWatchLater(savedKey) },
@@ -330,6 +296,30 @@ fun DriveHostScreen(
                     }
                 }
             }
+            else -> DriveHomeScreen(
+                groups = groups,
+                matches = matches,
+                downloads = downloads,
+                history = driveHistory,
+                scanState = scanState,
+                onOpenGroup = { onNavigate(AppRoute.DriveDetail(it.groupKey)) },
+                onPlayFile = { fileId, title, label ->
+                    play(fileId, title, label, groups.firstOrNull { g ->
+                        queueFor(g).contains(fileId)
+                    })
+                },
+                onOpenFolderPicker = {
+                    loadFolders()
+                    onNavigate(AppRoute.FolderPicker)
+                },
+                onOpenSettings = { onNavigate(AppRoute.DriveSettings) },
+                onOpenDownloads = onOpenDownloads,
+                onSelectTab = onSelectTab,
+                showBellBadge = showBellBadge,
+                onBellClick = onBellClick,
+                activeDownloadCount = activeDownloadCount,
+                downloadProgress = downloadProgress,
+            )
         }
     }
 

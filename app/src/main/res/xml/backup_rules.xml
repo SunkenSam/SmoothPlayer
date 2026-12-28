@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="smooth_secure_v1.xml" />
+    <exclude domain="sharedpref" path="smooth_drive_v1.xml" />
+    <exclude domain="external" path="drive-downloads/" />
+    <exclude domain="file" path="drive-downloads/" />
+</full-backup-content>

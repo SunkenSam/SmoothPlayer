@@ -563,4 +563,43 @@ object SmoothIcons {
             }
         }
     }
+
+    val Cloud: ImageVector by lazy {
+        icon("Cloud") {
+            strokePath(strokeWidth = 1.9f) {
+                moveTo(6.5f, 18f)
+                lineTo(17.5f, 18f)
+                curveTo(19.7f, 18f, 21.2f, 16.4f, 21.2f, 14.3f)
+                curveTo(21.2f, 12.4f, 19.9f, 10.9f, 18.1f, 10.6f)
+                curveTo(17.7f, 7.6f, 15.2f, 5.5f, 12.2f, 5.5f)
+                curveTo(9.1f, 5.5f, 6.6f, 7.8f, 6.3f, 10.8f)
+                curveTo(4.3f, 11.1f, 2.8f, 12.7f, 2.8f, 14.7f)
+                curveTo(2.8f, 16.6f, 4.4f, 18f, 6.5f, 18f)
+                close()
+            }
+        }
+    }
+
+    val Download: ImageVector by lazy {
+        icon("Download") {
+            strokePath(strokeWidth = 2.0f) {
+                moveTo(12f, 4.5f); lineTo(12f, 15f)
+                moveTo(7.5f, 10.8f); lineTo(12f, 15.3f); lineTo(16.5f, 10.8f)
+                moveTo(5f, 19f); lineTo(19f, 19f)
+            }
+        }
+    }
+
+    val Edit: ImageVector by lazy {
+        icon("Edit") {
+            strokePath(strokeWidth = 1.9f) {
+                moveTo(4.5f, 19.5f); lineTo(8.5f, 18.6f); lineTo(18.7f, 8.4f)
+                curveTo(19.3f, 7.8f, 19.3f, 6.8f, 18.7f, 6.2f)
+                lineTo(17.8f, 5.3f)
+                curveTo(17.2f, 4.7f, 16.2f, 4.7f, 15.6f, 5.3f)
+                lineTo(5.4f, 15.5f); close()
+                moveTo(13.8f, 7.1f); lineTo(16.9f, 10.2f)
+            }
+        }
+    }
 }

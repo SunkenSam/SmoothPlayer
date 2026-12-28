@@ -88,6 +88,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     private var driveFileId: String? = null
     private var driveQueue: List<String> = emptyList()
     private var driveRetried401 = false
+    private var playingLocalDriveFile = false
     private var driveResumeOverrideMs: Long? = null
 
     private val uiState = MutableStateFlow(PlayerUiState())
@@ -403,16 +404,19 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                 try {
                     val graph = DriveGraph.get(this@PlayerActivity)
                     val local = graph.downloads.localFileFor(driveId)
-                    val sidecarPaths = downloadDriveSidecars(graph, driveId)
                     if (local != null) {
+                        playingLocalDriveFile = true
+                        val localSubs = graph.downloads.localSubtitlesFor(driveId)
                         withContext(Dispatchers.Main) {
-                            val res = mpv.loadMedia(Uri.fromFile(java.io.File(local)), null, sidecarPaths, forceReload = true)
+                            val res = mpv.loadMedia(Uri.fromFile(java.io.File(local)), null, localSubs, forceReload = true)
                             if (res.isFailure) uiState.update {
                                 it.copy(errorMessage = res.exceptionOrNull()?.message ?: "Failed to open download.", buffering = false)
-                            }
+                            } else uiState.update { it.copy(errorMessage = null) }
                         }
                         return@launch
                     }
+                    playingLocalDriveFile = false
+                    val sidecarPaths = downloadDriveSidecars(graph, driveId)
                     val req = graph.library.streamRequest(driveId)
                     if (req == null) {
                         withContext(Dispatchers.Main) {
@@ -436,6 +440,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             }
             return
         }
+        playingLocalDriveFile = false
         val u = currentUri ?: run {
             uiState.update { it.copy(errorMessage = "No file or stream URL provided.", buffering = false) }
             return
@@ -756,7 +761,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                     showHud("Playback finished")
                     uiState.update { it.copy(controlsVisible = true) }
                 }
-            } else if (driveFileId != null && !driveRetried401 &&
+            } else if (driveFileId != null && !playingLocalDriveFile && !driveRetried401 &&
                 System.currentTimeMillis() - loadStartedAtMs > 800L && uiState.value.durationSec <= 0.0) {
                 retryDriveAfter401()
             } else if (System.currentTimeMillis() - loadStartedAtMs > 800L && uiState.value.durationSec <= 0.0) {

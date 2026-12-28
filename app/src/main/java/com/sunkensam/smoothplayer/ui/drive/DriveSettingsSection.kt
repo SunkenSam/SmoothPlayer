@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,6 +78,7 @@ fun DriveSettingsSection(onOpenFolderPicker: () -> Unit = {}) {
         onSetTmdbToken = { graph.settingsStore.setTmdbToken(it) },
         onClearTmdbToken = { graph.settingsStore.setTmdbToken(null) },
         onWifiOnlyChange = { graph.settingsStore.setDownloadsWifiOnly(it) },
+        onMaxParallelChange = { graph.settingsStore.setMaxParallelDownloads(it) },
         onOpenFolderPicker = onOpenFolderPicker,
         onSignIn = {
             scope.launch {
@@ -108,6 +110,7 @@ fun DriveSettingsSectionContent(
     onSetTmdbToken: (String) -> Unit,
     onClearTmdbToken: () -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
+    onMaxParallelChange: (Int) -> Unit = {},
     onOpenFolderPicker: () -> Unit,
     onSignIn: () -> Unit,
     onSubmitConnectionCode: (String) -> Unit,
@@ -211,6 +214,51 @@ fun DriveSettingsSectionContent(
                     checked = settings.downloadsWifiOnly,
                     onCheckedChange = onWifiOnlyChange,
                 )
+            }
+            Spacer(Modifier.height(SmoothDimens.SpaceMd))
+            SettingsDivider()
+            Spacer(Modifier.height(SmoothDimens.SpaceMd))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Parallel downloads",
+                        color = SmoothColors.TextMain,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "Files downloaded at the same time (rest stay queued).",
+                        color = SmoothColors.TextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(1, 2, 3).forEach { count ->
+                        val selected = settings.maxParallelDownloads == count
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (selected) SmoothColors.Accent else SmoothColors.GlassFill)
+                                .border(
+                                    1.dp,
+                                    if (selected) SmoothColors.Accent else SmoothColors.GlassBorder,
+                                    CircleShape,
+                                )
+                                .clickable { onMaxParallelChange(count) }
+                                .padding(horizontal = 13.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = count.toString(),
+                                color = SmoothColors.TextMain,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(SmoothDimens.SpaceMd))
             SettingsDivider()

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,9 +38,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sunkensam.smoothplayer.data.MediaFormat
+import com.sunkensam.smoothplayer.data.drive.DownloadClub
+import com.sunkensam.smoothplayer.data.drive.DownloadGroupMeta
 import com.sunkensam.smoothplayer.data.drive.DownloadRecord
 import com.sunkensam.smoothplayer.data.drive.DownloadState
 import com.sunkensam.smoothplayer.data.drive.TmdbImages
+import com.sunkensam.smoothplayer.data.drive.clubDownloads
 import com.sunkensam.smoothplayer.data.drive.label
 import com.sunkensam.smoothplayer.data.drive.progressFraction
 import com.sunkensam.smoothplayer.ui.components.RoundIconAction
@@ -49,52 +53,76 @@ import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
 import java.util.Locale
 
 /**
- * Separate Downloads screen (Rahul, 2026-12-28): every in-progress item
- * with progress bar + live speed, and every downloaded item, playable
- * offline from here.
- *
- * Engine contract (Asterion): [downloads] is the engine StateFlow's list;
- * each record carries rolling `speedBytesPerSec` and `etaSeconds` added
- * engine-side in the same integration round (see PATCH.md). Speed/ETA
- * are shown only while actually downloading and only when positive, so
- * queued/paused/failed rows never show stale numbers.
- *
- * [titleByFileId]/[posterByFileId] are host-joined library context
- * (group title + TMDB title cover); both optional per file.
+ * Top-level Downloads hub reachable from SmoothTopBar on every tab and from
+ * the download notification (Plan Phase 4):
+ * - Header line with live total speed and free storage.
+ * - Section 1: Downloading (Queued / Downloading / Verifying / Paused) + Pause all.
+ * - Section 2: Needs attention (Failed / Waiting) with reason + Retry / Remove.
+ * - Section 3: Downloaded grouped by show + season (movies alone), Play / Delete episode or season.
  */
 @Composable
 fun DownloadsScreen(
     downloads: List<DownloadRecord>,
     titleByFileId: Map<String, String> = emptyMap(),
     posterByFileId: Map<String, String?> = emptyMap(),
+    libraryMeta: Map<String, DownloadGroupMeta> = emptyMap(),
+    availableBytes: Long = -1L,
     onBack: () -> Unit,
     onPlay: (DownloadRecord) -> Unit,
+    onPlayClub: ((club: DownloadClub, fileId: String) -> Unit)? = null,
     onPause: (String) -> Unit,
+    onPauseAll: () -> Unit = {},
     onResume: (String) -> Unit,
     onRetry: (String) -> Unit,
     onCancel: (String) -> Unit,
     onDelete: (String) -> Unit,
+    onDeleteMany: (List<String>) -> Unit = { ids -> ids.forEach(onDelete) },
     modifier: Modifier = Modifier,
 ) {
     val active = remember(downloads) {
-        downloads.filter { it.state != DownloadState.DONE }
-            .sortedWith(
-                compareBy<DownloadRecord> { activeRank(it.state) }
-                    .thenByDescending { it.updatedAtMs },
-            )
+        downloads.filter {
+            it.state == DownloadState.DOWNLOADING ||
+                it.state == DownloadState.VERIFYING ||
+                it.state == DownloadState.QUEUED ||
+                it.state == DownloadState.PAUSED
+        }.sortedWith(
+            compareBy<DownloadRecord> { activeRank(it.state) }
+                .thenBy { it.queueOrder }
+                .thenByDescending { it.updatedAtMs },
+        )
     }
-    val completed = remember(downloads) {
-        downloads.filter { it.state == DownloadState.DONE }
-            .sortedByDescending { it.updatedAtMs }
+    val attention = remember(downloads) {
+        downloads.filter {
+            it.state == DownloadState.FAILED || it.state == DownloadState.WAITING
+        }.sortedByDescending { it.updatedAtMs }
     }
-    val completedBytes = remember(completed) { completed.sumOf { it.sizeBytes } }
+    val clubs = remember(downloads, libraryMeta) {
+        clubDownloads(downloads, libraryMeta)
+    }
+    val hasPausable = remember(active) {
+        active.any {
+            it.state == DownloadState.DOWNLOADING ||
+                it.state == DownloadState.QUEUED ||
+                it.state == DownloadState.VERIFYING
+        }
+    }
+    val totalSpeed = remember(active) {
+        active.filter { it.state == DownloadState.DOWNLOADING }.sumOf { it.speedBytesPerSec }
+    }
+    val completedBytes = remember(downloads) {
+        downloads.filter { it.state == DownloadState.DONE }.sumOf { it.sizeBytes }
+    }
+
+    var expandedClubKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmCancel by remember { mutableStateOf<DownloadRecord?>(null) }
     var confirmDelete by remember { mutableStateOf<DownloadRecord?>(null) }
+    var confirmDeleteClub by remember { mutableStateOf<DownloadClub?>(null) }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .background(SmoothColors.HomeBg)
+            .statusBarsPadding()
             .padding(horizontal = SmoothDimens.SpaceLg),
     ) {
         item(key = "header") {
@@ -117,13 +145,13 @@ fun DownloadsScreen(
                         )
                         val summary = driveMetaLine(
                             listOf(
-                                active.size.takeIf { it > 0 }
-                                    ?.let { if (it == 1) "1 active" else "$it active" },
-                                completed.size.takeIf { it > 0 }?.let {
-                                    if (it == 1) "1 downloaded" else "$it downloaded"
-                                },
-                                MediaFormat.formatSize(completedBytes)
-                                    .takeIf { it.isNotBlank() },
+                                if (totalSpeed > 0L) formatSpeed(totalSpeed) else null,
+                                if (completedBytes > 0L) {
+                                    "${MediaFormat.formatSize(completedBytes)} used"
+                                } else null,
+                                if (availableBytes > 0L && availableBytes != Long.MAX_VALUE) {
+                                    "${MediaFormat.formatSize(availableBytes)} free"
+                                } else null,
                             ),
                         )
                         if (summary.isNotBlank()) {
@@ -144,7 +172,7 @@ fun DownloadsScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(
-                        SmoothIcons.Queue,
+                        SmoothIcons.Download,
                         contentDescription = null,
                         tint = SmoothColors.TextTertiary,
                         modifier = Modifier.size(40.dp),
@@ -168,16 +196,47 @@ fun DownloadsScreen(
 
         if (active.isNotEmpty()) {
             item(key = "active-title") {
-                DriveSectionTitle(
-                    "Downloading",
-                    modifier = Modifier.padding(bottom = SmoothDimens.SpaceMd),
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = SmoothDimens.SpaceMd),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DriveSectionTitle("Downloading", modifier = Modifier.weight(1f))
+                    if (hasPausable) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(SmoothColors.GlassFill)
+                                .border(1.dp, SmoothColors.GlassBorder, CircleShape)
+                                .clickable(onClick = onPauseAll)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                SmoothIcons.Pause,
+                                contentDescription = null,
+                                tint = SmoothColors.Accent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "Pause all",
+                                color = SmoothColors.TextMain,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
             }
             items(active, key = { "active-${it.fileId}" }) { record ->
                 ActiveDownloadRow(
                     record = record,
-                    groupTitle = titleByFileId[record.fileId],
-                    posterPath = posterByFileId[record.fileId],
+                    groupTitle = record.groupTitle.ifBlank { titleByFileId[record.fileId].orEmpty() }
+                        .takeIf { it.isNotBlank() },
+                    posterPath = record.posterPath ?: posterByFileId[record.fileId],
+                    localPosterPath = record.localPosterPath,
                     onPause = { onPause(record.fileId) },
                     onResume = { onResume(record.fileId) },
                     onRetry = { onRetry(record.fileId) },
@@ -186,23 +245,63 @@ fun DownloadsScreen(
             }
         }
 
-        if (completed.isNotEmpty()) {
-            item(key = "completed-title") {
+        if (attention.isNotEmpty()) {
+            item(key = "attention-title") {
                 DriveSectionTitle(
-                    "Downloaded",
+                    "Needs attention",
                     modifier = Modifier.padding(
                         top = if (active.isNotEmpty()) SmoothDimens.SpaceLg else 0.dp,
                         bottom = SmoothDimens.SpaceMd,
                     ),
                 )
             }
-            items(completed, key = { "done-${it.fileId}" }) { record ->
-                CompletedDownloadRow(
+            items(attention, key = { "attn-${it.fileId}" }) { record ->
+                ActiveDownloadRow(
                     record = record,
-                    groupTitle = titleByFileId[record.fileId],
-                    posterPath = posterByFileId[record.fileId],
-                    onPlay = { onPlay(record) },
-                    onDelete = { confirmDelete = record },
+                    groupTitle = record.groupTitle.ifBlank { titleByFileId[record.fileId].orEmpty() }
+                        .takeIf { it.isNotBlank() },
+                    posterPath = record.posterPath ?: posterByFileId[record.fileId],
+                    localPosterPath = record.localPosterPath,
+                    onPause = { onPause(record.fileId) },
+                    onResume = { onResume(record.fileId) },
+                    onRetry = { onRetry(record.fileId) },
+                    onCancel = { confirmCancel = record },
+                )
+            }
+        }
+
+        if (clubs.isNotEmpty()) {
+            item(key = "completed-title") {
+                DriveSectionTitle(
+                    "Downloaded",
+                    modifier = Modifier.padding(
+                        top = if (active.isNotEmpty() || attention.isNotEmpty()) SmoothDimens.SpaceLg else 0.dp,
+                        bottom = SmoothDimens.SpaceMd,
+                    ),
+                )
+            }
+            items(clubs, key = { "club-${it.clubKey}" }) { club ->
+                val expanded = club.clubKey in expandedClubKeys
+                val isSingleMovie = club.isMovie && club.items.size == 1
+                DownloadedClubBlock(
+                    club = club,
+                    expanded = expanded,
+                    onToggleExpand = {
+                        if (isSingleMovie) {
+                            val item = club.items.first()
+                            if (onPlayClub != null) onPlayClub(club, item.record.fileId)
+                            else onPlay(item.record)
+                        } else {
+                            expandedClubKeys = if (expanded) expandedClubKeys - club.clubKey
+                            else expandedClubKeys + club.clubKey
+                        }
+                    },
+                    onPlayItem = { item ->
+                        if (onPlayClub != null) onPlayClub(club, item.record.fileId)
+                        else onPlay(item.record)
+                    },
+                    onDeleteItem = { item -> confirmDelete = item.record },
+                    onDeleteClub = { confirmDeleteClub = club },
                 )
             }
         }
@@ -212,9 +311,13 @@ fun DownloadsScreen(
 
     confirmCancel?.let { record ->
         ConfirmDialog(
-            title = "Cancel download?",
-            body = "“${record.name}” will stop downloading and the partial file will be removed.",
-            confirmLabel = "Cancel download",
+            title = if (record.state == DownloadState.FAILED || record.state == DownloadState.WAITING) {
+                "Remove download?"
+            } else {
+                "Cancel download?"
+            },
+            body = "“${record.name}” will stop downloading and any partial file will be removed.",
+            confirmLabel = "Remove",
             onConfirm = { onCancel(record.fileId); confirmCancel = null },
             onDismiss = { confirmCancel = null },
         )
@@ -229,14 +332,30 @@ fun DownloadsScreen(
             onDismiss = { confirmDelete = null },
         )
     }
+    confirmDeleteClub?.let { club ->
+        val label = if (club.isMovie) club.title else "${club.title} • ${club.seasonLabel}"
+        ConfirmDialog(
+            title = "Delete ${if (club.isMovie) "movie" else "season"}?",
+            body = "All ${club.items.size} downloaded file(s) in “$label” " +
+                "(${MediaFormat.formatSize(club.totalSizeBytes)}) will be removed from this device.",
+            confirmLabel = "Delete all",
+            onConfirm = {
+                onDeleteMany(club.items.map { it.record.fileId })
+                confirmDeleteClub = null
+            },
+            onDismiss = { confirmDeleteClub = null },
+        )
+    }
 }
 
 private fun activeRank(state: DownloadState): Int = when (state) {
     DownloadState.DOWNLOADING -> 0
-    DownloadState.QUEUED -> 1
-    DownloadState.PAUSED -> 2
-    DownloadState.FAILED -> 3
-    DownloadState.DONE -> 4
+    DownloadState.VERIFYING -> 1
+    DownloadState.QUEUED -> 2
+    DownloadState.PAUSED -> 3
+    DownloadState.WAITING -> 4
+    DownloadState.FAILED -> 5
+    DownloadState.DONE -> 6
 }
 
 @Composable
@@ -244,11 +363,15 @@ private fun ActiveDownloadRow(
     record: DownloadRecord,
     groupTitle: String?,
     posterPath: String?,
+    localPosterPath: String?,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onRetry: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val epLabel = if (record.season != null && record.episode != null) {
+        String.format(Locale.US, "S%02dE%02d", record.season, record.episode)
+    } else null
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -258,19 +381,27 @@ private fun ActiveDownloadRow(
             .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            DownloadArtwork(posterPath = posterPath, title = groupTitle ?: record.name)
+            DownloadArtwork(
+                posterPath = posterPath,
+                localPosterPath = localPosterPath,
+                title = groupTitle ?: record.name,
+            )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                DownloadTitles(groupTitle = groupTitle, fileName = record.name)
+                DownloadTitles(
+                    groupTitle = groupTitle,
+                    fileName = if (epLabel != null) "$epLabel • ${record.name}" else record.name,
+                )
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     DriveBadge(
                         record.state.label,
-                        accent = record.state == DownloadState.DOWNLOADING,
+                        accent = record.state == DownloadState.DOWNLOADING ||
+                            record.state == DownloadState.VERIFYING,
                     )
                     val percent = (record.progressFraction * 100).toInt()
                     Text(
-                        text = "  $percent%",
+                        text = if (record.state == DownloadState.VERIFYING) "  Checking…" else "  $percent%",
                         color = SmoothColors.TextSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -279,18 +410,12 @@ private fun ActiveDownloadRow(
                 val detail = driveMetaLine(
                     listOf(
                         downloadSizeLine(record),
-                        // Live speed + ETA from the engine's rolling
-                        // estimate; only while actually downloading.
                         if (record.state == DownloadState.DOWNLOADING) {
                             formatSpeed(record.speedBytesPerSec)
-                        } else {
-                            null
-                        },
+                        } else null,
                         if (record.state == DownloadState.DOWNLOADING) {
                             formatEta(record.etaSeconds)
-                        } else {
-                            null
-                        },
+                        } else null,
                         if (record.wifiOnly) "Wi-Fi only" else null,
                     ),
                 )
@@ -298,12 +423,13 @@ private fun ActiveDownloadRow(
                     Spacer(Modifier.height(4.dp))
                     Text(detail, color = SmoothColors.TextSecondary, fontSize = 12.sp)
                 }
-                if (record.state == DownloadState.FAILED) {
-                    record.error?.takeIf { it.isNotBlank() }?.let { error ->
+                if (record.state == DownloadState.FAILED || record.state == DownloadState.WAITING) {
+                    record.error?.takeIf { it.isNotBlank() }?.let { reason ->
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = error,
-                            color = SmoothColors.Danger,
+                            text = reason,
+                            color = if (record.state == DownloadState.FAILED) SmoothColors.Danger
+                            else SmoothColors.Accent,
                             fontSize = 12.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -314,11 +440,11 @@ private fun ActiveDownloadRow(
             Spacer(Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (record.state) {
-                    DownloadState.DOWNLOADING, DownloadState.QUEUED ->
+                    DownloadState.DOWNLOADING, DownloadState.QUEUED, DownloadState.VERIFYING ->
                         DownloadAction(SmoothIcons.Pause, "Pause", onPause)
                     DownloadState.PAUSED ->
                         DownloadAction(SmoothIcons.Play, "Resume", onResume)
-                    DownloadState.FAILED ->
+                    DownloadState.FAILED, DownloadState.WAITING ->
                         DownloadAction(SmoothIcons.Refresh, "Retry", onRetry)
                     DownloadState.DONE -> Unit
                 }
@@ -331,49 +457,135 @@ private fun ActiveDownloadRow(
 }
 
 @Composable
-private fun CompletedDownloadRow(
-    record: DownloadRecord,
-    groupTitle: String?,
-    posterPath: String?,
-    onPlay: () -> Unit,
-    onDelete: () -> Unit,
+private fun DownloadedClubBlock(
+    club: DownloadClub,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onPlayItem: (com.sunkensam.smoothplayer.data.drive.DownloadedItem) -> Unit,
+    onDeleteItem: (com.sunkensam.smoothplayer.data.drive.DownloadedItem) -> Unit,
+    onDeleteClub: () -> Unit,
 ) {
-    Row(
+    val isSingleMovie = club.isMovie && club.items.size == 1
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 10.dp)
             .clip(RoundedCornerShape(SmoothDimens.CardRadius))
             .background(SmoothColors.Card)
-            .clickable(onClick = onPlay)
             .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        DownloadArtwork(posterPath = posterPath, title = groupTitle ?: record.name)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            DownloadTitles(groupTitle = groupTitle, fileName = record.name)
-            val detail = driveMetaLine(
-                listOf(
-                    MediaFormat.formatSize(record.sizeBytes).takeIf { it.isNotBlank() },
-                    "Available offline",
-                ),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggleExpand),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DownloadArtwork(
+                posterPath = club.posterPath,
+                localPosterPath = club.localPosterPath,
+                title = club.title,
             )
-            if (detail.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(detail, color = SmoothColors.TextSecondary, fontSize = 12.sp)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = club.title,
+                    color = SmoothColors.TextMain,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+                val detail = driveMetaLine(
+                    listOf(
+                        club.seasonLabel,
+                        club.countLabel,
+                        MediaFormat.formatSize(club.totalSizeBytes).takeIf { it.isNotBlank() },
+                    ),
+                )
+                if (detail.isNotBlank()) {
+                    Text(detail, color = SmoothColors.TextSecondary, fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            if (isSingleMovie) {
+                DownloadAction(SmoothIcons.Play, "Play offline", onToggleExpand)
+                Spacer(Modifier.width(8.dp))
+            }
+            DownloadAction(
+                SmoothIcons.Delete,
+                if (club.isMovie) "Delete movie" else "Delete season",
+                onDeleteClub,
+            )
+        }
+        if (expanded && !isSingleMovie) {
+            Spacer(Modifier.height(10.dp))
+            club.items.forEach { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SmoothColors.CardElevated)
+                        .clickable { onPlayItem(item) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        SmoothIcons.Play,
+                        contentDescription = null,
+                        tint = SmoothColors.Accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.episodeLabel ?: item.record.name,
+                            color = SmoothColors.TextMain,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (item.episodeLabel != null) {
+                            Text(
+                                text = item.record.name,
+                                color = SmoothColors.TextTertiary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    MediaFormat.formatSize(item.record.sizeBytes).takeIf { it.isNotBlank() }?.let {
+                        Text(it, color = SmoothColors.TextSecondary, fontSize = 11.sp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable { onDeleteItem(item) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            SmoothIcons.Delete,
+                            contentDescription = "Delete episode",
+                            tint = SmoothColors.TextSecondary,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
             }
         }
-        Spacer(Modifier.width(8.dp))
-        DownloadAction(SmoothIcons.Play, "Play offline", onPlay)
-        Spacer(Modifier.width(8.dp))
-        DownloadAction(SmoothIcons.Delete, "Delete download", onDelete)
     }
 }
 
 @Composable
-private fun DownloadArtwork(posterPath: String?, title: String) {
+private fun DownloadArtwork(posterPath: String?, localPosterPath: String?, title: String) {
     TmdbArtwork(
         url = TmdbImages.posterUrl(posterPath),
+        localPath = localPosterPath,
         title = title,
         modifier = Modifier
             .width(52.dp)

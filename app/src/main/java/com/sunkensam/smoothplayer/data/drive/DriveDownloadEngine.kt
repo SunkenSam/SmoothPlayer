@@ -1,294 +1,672 @@
 package com.sunkensam.smoothplayer.data.drive
 
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
+import android.content.ComponentName
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Build
 import android.os.StatFs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
-import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 
 /**
- * Download engine: original-quality Drive files into app-specific storage,
- * range-resume, Wi-Fi-only gate, free-space check, md5/size integrity.
- * Records persist as JSON so states survive process death; an interrupted
- * DOWNLOADING record reloads as PAUSED with its partial file kept for resume.
+ * Rebuilt Drive download engine (Phase 1):
+ * - Single [Mutex] owns queue, records, and `running` map — zero duplicate writers.
+ * - Parallel limit configurable 1..3 (default 2); remaining wait in episode/queue order.
+ * - Exact stop(): disconnects socket to unblock read(), cancelAndJoin(), then removes from running.
+ * - Writes to `.part`, verifies streaming MD5 + size, renames atomically only on success.
+ * - In-memory progress flushed ~500 ms to UI, persisted to disk on state changes & every ~5 s.
+ * - Auto-resumes WAITING downloads when Wi-Fi / network returns via NetworkCallback.
+ * - Saves poster, backdrop, and sidecar subtitles beside the video for offline playback.
  */
 class DriveDownloadEngine(
     context: Context,
     private val library: DriveLibrarySource,
+    private val maxParallelProvider: () -> Int = { 2 },
 ) : DownloadEngine {
+
     private val appContext = context.applicationContext
     private val dir = File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "drive-downloads")
         .apply { mkdirs() }
-    private val store = JsonFile(appContext, "drive_downloads.json")
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val jobs = mutableMapOf<String, Job>()
-    private val filesById = mutableMapOf<String, DriveFileItem>()
+    private val artDir = File(dir, "art").apply { mkdirs() }
+    private val subDir = File(dir, "subs").apply { mkdirs() }
 
-    private val _downloads = MutableStateFlow(loadRecords())
+    private val store = DownloadStore(JsonFile(appContext, "drive_downloads.json"))
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+
+    private class RunningTask(
+        val task: DownloadTask,
+        val job: Job,
+    )
+
+    private val running = mutableMapOf<String, RunningTask>()
+    private val stoppingIds = mutableSetOf<String>()
+    private val records = mutableListOf<DownloadRecord>()
+    private val filesById = mutableMapOf<String, DriveFileItem>()
+    private var nextQueueOrder = 1L
+    private var lastDiskFlushMs = 0L
+    private var lastNotifMs = 0L
+
+    private val _downloads = MutableStateFlow<List<DownloadRecord>>(emptyList())
     override val downloads: StateFlow<List<DownloadRecord>> = _downloads.asStateFlow()
 
     val storageUsedBytes: Long
-        get() = _downloads.value.filter { it.state == DownloadState.DONE }
+        get() = _downloads.value
+            .filter { it.state == DownloadState.DONE }
             .sumOf { File(it.localPath).takeIf { f -> f.exists() }?.length() ?: 0L }
 
-    @Synchronized
-    override fun enqueue(file: DriveFileItem, wifiOnly: Boolean, meta: DownloadGroupMeta?) {
-        filesById[file.fileId] = file
-        val existing = _downloads.value.firstOrNull { it.fileId == file.fileId }
-        if (existing?.state == DownloadState.DONE && File(existing.localPath).exists()) {
-            // Already downloaded: still stamp grouping metadata if the
-            // record predates it, so Home clubbing stays correct.
-            if (meta != null && meta.isUsable && !existing.groupMeta.isUsable) {
-                upsert(existing.withMeta(meta))
-            }
-            return
+    val availableStorageBytes: Long
+        get() = try {
+            StatFs(dir.absolutePath).availableBytes
+        } catch (_: Throwable) {
+            Long.MAX_VALUE
         }
-        if (jobs[file.fileId]?.isActive == true) return
-        val record = (existing ?: DownloadRecord(
-            fileId = file.fileId, name = file.name,
-            localPath = File(dir, "${file.fileId}-${sanitize(file.name)}").absolutePath,
-            sizeBytes = file.sizeBytes,
-        )).copy(
-            state = DownloadState.QUEUED, wifiOnly = wifiOnly, error = null,
-            sizeBytes = if (file.sizeBytes > 0) file.sizeBytes else existing?.sizeBytes ?: 0,
-            updatedAtMs = System.currentTimeMillis(),
-        ).let { if (meta != null && meta.isUsable) it.withMeta(meta) else it }
-        upsert(record)
-        jobs[file.fileId] = scope.launch { runDownload(file, record) }
+
+    init {
+        val loaded = store.load()
+        records.addAll(loaded)
+        nextQueueOrder = (loaded.maxOfOrNull { it.queueOrder } ?: 0L) + 1L
+        publish(persist = false)
+        registerNetworkCallback()
+        if (loaded.any { it.state == DownloadState.QUEUED || it.state == DownloadState.WAITING }) {
+            kickQueue()
+        }
     }
 
-    @Synchronized
+    override fun enqueue(file: DriveFileItem, wifiOnly: Boolean, meta: DownloadGroupMeta?) {
+        scope.launch {
+            mutex.withLock {
+                filesById[file.fileId] = file
+                val idx = records.indexOfFirst { it.fileId == file.fileId }
+                val existing = if (idx >= 0) records[idx] else null
+                if (existing?.state == DownloadState.DONE && File(existing.localPath).exists()) {
+                    if (meta != null && meta.isUsable && (!existing.groupMeta.isUsable || existing.backdropPath == null)) {
+                        records[idx] = existing.withMeta(meta)
+                        publish(persist = true)
+                    }
+                    return@withLock
+                }
+                val order = existing?.queueOrder ?: nextQueueOrder++
+                val base = existing ?: DownloadRecord(
+                    fileId = file.fileId,
+                    name = file.name,
+                    localPath = File(dir, "${file.fileId}-${sanitize(file.name)}").absolutePath,
+                    sizeBytes = file.sizeBytes,
+                    md5Expected = file.md5,
+                    queueOrder = order,
+                )
+                val next = base.copy(
+                    state = if (running.containsKey(file.fileId)) base.state else DownloadState.QUEUED,
+                    wifiOnly = wifiOnly,
+                    error = null,
+                    sizeBytes = if (file.sizeBytes > 0L) file.sizeBytes else base.sizeBytes,
+                    md5Expected = file.md5 ?: base.md5Expected,
+                    queueOrder = order,
+                    updatedAtMs = System.currentTimeMillis(),
+                ).let { if (meta != null && meta.isUsable) it.withMeta(meta) else it }
+                if (idx >= 0) records[idx] = next else records.add(next)
+                publish(persist = true)
+                scheduleNextLocked()
+            }
+        }
+    }
+
     override fun pause(fileId: String) {
-        jobs.remove(fileId)?.cancel()
-        update(fileId) { it.copy(state = DownloadState.PAUSED, updatedAtMs = System.currentTimeMillis()) }
+        scope.launch {
+            stopSafely(fileId)
+            mutex.withLock {
+                updateLocked(fileId) {
+                    it.copy(
+                        state = DownloadState.PAUSED,
+                        speedBytesPerSec = 0L,
+                        etaSeconds = -1L,
+                        error = null,
+                        updatedAtMs = System.currentTimeMillis(),
+                    )
+                }
+                publish(persist = true)
+                scheduleNextLocked()
+            }
+        }
+    }
+
+    override fun pauseAll() {
+        scope.launch {
+            val ids = mutex.withLock {
+                for (i in records.indices) {
+                    val r = records[i]
+                    if (r.isActive || r.state == DownloadState.WAITING) {
+                        records[i] = r.copy(
+                            state = DownloadState.PAUSED,
+                            speedBytesPerSec = 0L,
+                            etaSeconds = -1L,
+                            updatedAtMs = System.currentTimeMillis(),
+                        )
+                    }
+                }
+                publish(persist = true)
+                running.keys.toList()
+            }
+            ids.forEach { stopSafely(it) }
+            DownloadService.stop(appContext)
+        }
+    }
+
+    fun pauseAllForSystem() {
+        scope.launch {
+            val ids = mutex.withLock {
+                for (i in records.indices) {
+                    val r = records[i]
+                    if (r.state == DownloadState.DOWNLOADING || r.state == DownloadState.VERIFYING) {
+                        records[i] = r.copy(
+                            state = DownloadState.QUEUED,
+                            speedBytesPerSec = 0L,
+                            etaSeconds = -1L,
+                            updatedAtMs = System.currentTimeMillis(),
+                        )
+                    }
+                }
+                publish(persist = true)
+                running.keys.toList()
+            }
+            ids.forEach { stopSafely(it) }
+        }
     }
 
     override fun resume(fileId: String) {
-        val record = _downloads.value.firstOrNull { it.fileId == fileId } ?: return
-        val file = filesById[fileId] ?: library.index.value.firstOrNull { it.fileId == fileId }
-            ?: DriveFileItem(fileId = fileId, name = record.name, mime = "", sizeBytes = record.sizeBytes)
-        enqueue(file, record.wifiOnly)
-    }
-
-    @Synchronized
-    override fun cancel(fileId: String) {
-        jobs.remove(fileId)?.cancel()
-        _downloads.value.firstOrNull { it.fileId == fileId }?.let { File(it.localPath).delete() }
-        _downloads.value = _downloads.value.filterNot { it.fileId == fileId }
-        persist()
+        scope.launch {
+            mutex.withLock {
+                val idx = records.indexOfFirst { it.fileId == fileId }
+                if (idx < 0) return@withLock
+                val rec = records[idx]
+                if (rec.state == DownloadState.DONE && File(rec.localPath).exists()) return@withLock
+                if (running.containsKey(fileId)) return@withLock
+                records[idx] = rec.copy(
+                    state = DownloadState.QUEUED,
+                    error = null,
+                    speedBytesPerSec = 0L,
+                    etaSeconds = -1L,
+                    updatedAtMs = System.currentTimeMillis(),
+                )
+                publish(persist = true)
+                scheduleNextLocked()
+            }
+        }
     }
 
     override fun retry(fileId: String) = resume(fileId)
-    @Synchronized override fun delete(fileId: String) = cancel(fileId)
+
+    override fun cancel(fileId: String) {
+        scope.launch {
+            mutex.withLock {
+                // Remove record immediately so stale task never re-adds it
+                val removed = records.firstOrNull { it.fileId == fileId }
+                records.removeAll { it.fileId == fileId }
+                publish(persist = true)
+                removed
+            }
+            stopSafely(fileId)
+            mutex.withLock {
+                // Clean up any partial file after writer has fully terminated
+                val fileDir = dir.listFiles { f -> f.name.startsWith("$fileId-") }.orEmpty()
+                fileDir.forEach { try { it.delete() } catch (_: Throwable) {} }
+                scheduleNextLocked()
+            }
+        }
+    }
+
+    override fun delete(fileId: String) = cancel(fileId)
+
+    override fun deleteMany(fileIds: List<String>) {
+        if (fileIds.isEmpty()) return
+        val idSet = fileIds.toSet()
+        scope.launch {
+            val removed = mutex.withLock {
+                val r = records.filter { it.fileId in idSet }
+                records.removeAll { it.fileId in idSet }
+                publish(persist = true)
+                r
+            }
+            idSet.forEach { stopSafely(it) }
+            removed.forEach { deleteFilesFor(it) }
+            mutex.withLock { scheduleNextLocked() }
+        }
+    }
+
+    override fun updateGroupMeta(fileIds: List<String>, title: String, season: Int?, isMovie: Boolean?) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) return
+        val idSet = fileIds.toSet()
+        scope.launch {
+            mutex.withLock {
+                val newKey = "manual:${cleanTitle.lowercase().replace(Regex("[^a-z0-9]+"), "-")}"
+                for (i in records.indices) {
+                    val r = records[i]
+                    if (r.fileId in idSet) {
+                        records[i] = r.copy(
+                            groupKey = newKey,
+                            groupTitle = cleanTitle,
+                            season = season ?: r.season,
+                            isMovie = isMovie ?: r.isMovie,
+                            updatedAtMs = System.currentTimeMillis(),
+                        )
+                    }
+                }
+                publish(persist = true)
+            }
+        }
+    }
+
+    override fun persistBackfill(metaByFileId: Map<String, DownloadGroupMeta>) {
+        if (metaByFileId.isEmpty()) return
+        scope.launch {
+            mutex.withLock {
+                var changed = false
+                for (i in records.indices) {
+                    val r = records[i]
+                    if (r.state != DownloadState.DONE) continue
+                    if (r.groupKey.isNotBlank() && r.groupTitle.isNotBlank()) continue
+                    val meta = metaByFileId[r.fileId] ?: continue
+                    if (!meta.isUsable) continue
+                    records[i] = r.withMeta(meta)
+                    changed = true
+                }
+                if (changed) publish(persist = true)
+            }
+        }
+    }
 
     override fun localFileFor(fileId: String): String? =
-        _downloads.value.firstOrNull { it.fileId == fileId && it.state == DownloadState.DONE }
-            ?.localPath?.takeIf { File(it).exists() }
+        _downloads.value
+            .firstOrNull { it.fileId == fileId && it.state == DownloadState.DONE }
+            ?.localPath
+            ?.takeIf { File(it).exists() }
 
-    private suspend fun runDownload(file: DriveFileItem, start: DownloadRecord) {
-        var record = start
+    override fun localSubtitlesFor(fileId: String): List<String> =
+        _downloads.value
+            .firstOrNull { it.fileId == fileId && it.state == DownloadState.DONE }
+            ?.localSubtitlePaths
+            ?.filter { File(it).exists() }
+            .orEmpty()
+
+    fun kickQueue() {
+        scope.launch {
+            mutex.withLock {
+                for (i in records.indices) {
+                    val r = records[i]
+                    if (r.state == DownloadState.WAITING && canUseNetwork(r.wifiOnly)) {
+                        records[i] = r.copy(state = DownloadState.QUEUED, error = null)
+                    }
+                }
+                scheduleNextLocked()
+                publish(persist = false)
+            }
+        }
+    }
+
+    /**
+     * Exact safe stop sequence (deadlock-free):
+     * 1) remove from running & mark stopping inside mutex
+     * 2) disconnect HTTP socket to wake blocked read(), cancelAndJoin outside mutex
+     * 3) unmark stopping inside mutex and reschedule queue
+     */
+    private suspend fun stopSafely(fileId: String) {
+        val entry = mutex.withLock {
+            val e = running.remove(fileId) ?: return
+            stoppingIds.add(fileId)
+            e
+        }
+        entry.task.disconnectForStop()
         try {
-            if (record.wifiOnly && !onWifi()) {
-                update(file.fileId) {
-                    it.copy(state = DownloadState.PAUSED, error = "Waiting for Wi-Fi",
-                        updatedAtMs = System.currentTimeMillis())
+            entry.job.cancelAndJoin()
+        } catch (_: Throwable) {}
+        mutex.withLock {
+            stoppingIds.remove(fileId)
+            scheduleNextLocked()
+        }
+    }
+
+    private fun scheduleNextLocked() {
+        val limit = maxParallelProvider().coerceIn(1, 3)
+        while (running.size < limit) {
+            val nextIdx = records
+                .withIndex()
+                .filter { (_, r) ->
+                    r.state == DownloadState.QUEUED &&
+                        !running.containsKey(r.fileId) &&
+                        r.fileId !in stoppingIds
                 }
-                return
+                .minByOrNull { (_, r) -> r.queueOrder }
+                ?.index ?: break
+            val rec = records[nextIdx]
+            if (!canUseNetwork(rec.wifiOnly)) {
+                records[nextIdx] = rec.copy(
+                    state = DownloadState.WAITING,
+                    error = if (rec.wifiOnly) "Waiting for Wi-Fi" else "Waiting for connection",
+                    speedBytesPerSec = 0L,
+                    etaSeconds = -1L,
+                    updatedAtMs = System.currentTimeMillis(),
+                )
+                continue
             }
-            val target = File(record.localPath)
-            val have = if (target.exists()) target.length() else 0L
-            val remaining = (record.sizeBytes - have).coerceAtLeast(0L)
-            val free = StatFs(dir.absolutePath).availableBytes
-            if (record.sizeBytes > 0 && remaining > free) {
-                fail(file.fileId, "Not enough free space")
-                return
-            }
-            update(file.fileId) {
-                it.copy(state = DownloadState.DOWNLOADING, downloadedBytes = have,
-                    updatedAtMs = System.currentTimeMillis())
-            }
-            var retried401 = false
-            while (true) {
-                val req = library.streamRequest(file.fileId)
-                    ?: run { fail(file.fileId, "Not signed in to Google Drive"); return }
-                val offset = if (target.exists()) target.length() else 0L
-                val conn = (URL(req.url).openConnection() as HttpURLConnection).apply {
-                    req.headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                    if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
-                    connectTimeout = 20_000; readTimeout = 60_000
-                }
-                val code = conn.responseCode
-                if (code == 401 && !retried401) {
-                    retried401 = true
-                    conn.disconnect()
-                    if (library.onUnauthorized()) continue
-                    fail(file.fileId, "Drive session expired"); return
-                }
-                if (code !in 200..299) {
-                    conn.disconnect()
-                    fail(file.fileId, "Download failed ($code)"); return
-                }
-                val append = offset > 0 && code == 206
-                var written = if (append) offset else 0L
-                var lastPersist = 0L; var lastBytes = written; var lastTime = System.currentTimeMillis(); var speed = 0L
-                RandomAccessFile(target, "rw").use { raf ->
-                    raf.seek(written)
-                    if (!append) raf.setLength(0)
-                    conn.inputStream.use { input ->
-                        val buf = ByteArray(256 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            raf.write(buf, 0, n)
-                            written += n
-                            val now = System.currentTimeMillis()
-                            if (now - lastPersist > 1000) {
-                                lastPersist = now
-                                val inst = (written - lastBytes) * 1000 / (now - lastTime).coerceAtLeast(1)
-                                speed = if (speed == 0L) inst else (speed * 3 + inst) / 4
-                                lastBytes = written; lastTime = now
-                                val eta = if (speed > 0 && record.sizeBytes > written) (record.sizeBytes - written) / speed else -1L
-                                update(file.fileId) {
-                                    it.copy(downloadedBytes = written, speedBytesPerSec = speed, etaSeconds = eta, updatedAtMs = now)
-                                }
-                            }
+            val started = rec.copy(
+                state = DownloadState.DOWNLOADING,
+                error = null,
+                updatedAtMs = System.currentTimeMillis(),
+            )
+            records[nextIdx] = started
+            launchTaskLocked(started)
+        }
+        updateBackgroundServiceLocked()
+    }
+
+    private fun launchTaskLocked(record: DownloadRecord) {
+        val task = DownloadTask(
+            record = record,
+            requestProvider = { library.streamRequest(record.fileId) },
+            onUnauthorized = { library.onUnauthorized() },
+            canUseNetwork = { wifiOnly -> canUseNetwork(wifiOnly) },
+            availableBytes = { availableStorageBytes },
+            onProgress = { bytes, speed, eta, totalSize ->
+                scope.launch {
+                    mutex.withLock {
+                        // Only update if this task is still the active owner
+                        if (running[record.fileId]?.job?.isActive != true) return@withLock
+                        updateLocked(record.fileId) {
+                            if (it.state != DownloadState.DOWNLOADING) it
+                            else it.copy(
+                                downloadedBytes = bytes,
+                                sizeBytes = if (totalSize > 0L) totalSize else it.sizeBytes,
+                                speedBytesPerSec = speed,
+                                etaSeconds = eta,
+                            )
+                        }
+                        val now = System.currentTimeMillis()
+                        val needDisk = now - lastDiskFlushMs >= 5_000L
+                        if (needDisk) lastDiskFlushMs = now
+                        publish(persist = needDisk)
+                        if (now - lastNotifMs >= 1_000L) {
+                            lastNotifMs = now
+                            updateBackgroundServiceLocked()
                         }
                     }
                 }
-                conn.disconnect()
-                break
+            },
+            onVerifying = {
+                scope.launch {
+                    mutex.withLock {
+                        if (running[record.fileId]?.job?.isActive != true) return@withLock
+                        updateLocked(record.fileId) {
+                            it.copy(state = DownloadState.VERIFYING, speedBytesPerSec = 0L, etaSeconds = -1L)
+                        }
+                        publish(persist = true)
+                    }
+                }
+            },
+        )
+
+        val job = scope.launch {
+            val result = task.run()
+            mutex.withLock {
+                // Guard against stale task touching newer job or cancelled record
+                val currentRunning = running[record.fileId]
+                if (currentRunning?.task !== task) return@withLock
+                running.remove(record.fileId)
+
+                val existsIdx = records.indexOfFirst { it.fileId == record.fileId }
+                if (existsIdx < 0) {
+                    // Cancelled while finishing — never re-add!
+                    scheduleNextLocked()
+                    publish(persist = true)
+                    return@withLock
+                }
+
+                when (result) {
+                    is DownloadTask.Result.Done -> {
+                        val cur = records[existsIdx]
+                        records[existsIdx] = cur.copy(
+                            state = DownloadState.DONE,
+                            downloadedBytes = result.finalBytes,
+                            sizeBytes = if (cur.sizeBytes > 0L) cur.sizeBytes else result.finalBytes,
+                            speedBytesPerSec = 0L,
+                            etaSeconds = 0L,
+                            error = null,
+                            updatedAtMs = System.currentTimeMillis(),
+                        )
+                        // Download poster, backdrop, and sidecar subtitles for offline use
+                        scope.launch(Dispatchers.IO) {
+                            fetchOfflineAssets(records[existsIdx])
+                        }
+                    }
+                    is DownloadTask.Result.Waiting -> {
+                        val cur = records[existsIdx]
+                        if (cur.state != DownloadState.PAUSED) {
+                            records[existsIdx] = cur.copy(
+                                state = DownloadState.WAITING,
+                                downloadedBytes = result.downloadedBytes,
+                                speedBytesPerSec = 0L,
+                                etaSeconds = -1L,
+                                error = result.reason,
+                                updatedAtMs = System.currentTimeMillis(),
+                            )
+                        }
+                    }
+                    is DownloadTask.Result.Failed -> {
+                        val cur = records[existsIdx]
+                        if (cur.state != DownloadState.PAUSED) {
+                            records[existsIdx] = cur.copy(
+                                state = DownloadState.FAILED,
+                                downloadedBytes = result.downloadedBytes,
+                                speedBytesPerSec = 0L,
+                                etaSeconds = -1L,
+                                error = result.reason,
+                                updatedAtMs = System.currentTimeMillis(),
+                            )
+                        }
+                    }
+                    DownloadTask.Result.Cancelled -> Unit
+                }
+                publish(persist = true)
+                scheduleNextLocked()
             }
-            val finalSize = target.length()
-            if (record.sizeBytes > 0 && finalSize != record.sizeBytes) {
-                fail(file.fileId, "Size mismatch ($finalSize of ${record.sizeBytes})"); return
+        }
+        running[record.fileId] = RunningTask(task, job)
+    }
+
+    private suspend fun fetchOfflineAssets(record: DownloadRecord) {
+        var posterLocal = record.localPosterPath
+        var backdropLocal = record.localBackdropPath
+        val subPaths = mutableListOf<String>()
+        subPaths.addAll(record.localSubtitlePaths.filter { File(it).exists() })
+
+        // Cache TMDB poster & backdrop beside downloaded media
+        val posterUrl = TmdbImages.posterUrl(record.posterPath)
+        if (posterUrl != null && (posterLocal == null || !File(posterLocal).exists())) {
+            val dest = File(artDir, "poster_${record.fileId}.jpg")
+            if (downloadSmallFile(posterUrl, dest, null)) posterLocal = dest.absolutePath
+        }
+        val backdropUrl = TmdbImages.backdropUrl(record.backdropPath)
+        if (backdropUrl != null && (backdropLocal == null || !File(backdropLocal).exists())) {
+            val dest = File(artDir, "backdrop_${record.fileId}.jpg")
+            if (downloadSmallFile(backdropUrl, dest, null)) backdropLocal = dest.absolutePath
+        }
+
+        // Save matching Drive subtitle sidecars beside video for offline playback
+        val driveFile = filesById[record.fileId] ?: library.index.value.firstOrNull { it.fileId == record.fileId }
+        if (driveFile != null) {
+            val sidecars = library.sidecarsFor(driveFile).filter {
+                it.name.substringAfterLast('.', "").lowercase() in setOf("srt", "ass", "ssa", "vtt", "sub")
             }
-            val md5 = file.md5
-            if (!md5.isNullOrBlank() && !md5Of(target).equals(md5, ignoreCase = true)) {
-                target.delete()
-                fail(file.fileId, "Checksum mismatch — download again"); return
+            for (sub in sidecars) {
+                val dest = File(subDir, "${record.fileId}-${sanitize(sub.name)}")
+                if (dest.exists() && dest.length() > 0L) {
+                    if (dest.absolutePath !in subPaths) subPaths += dest.absolutePath
+                    continue
+                }
+                val req = library.streamRequest(sub.fileId) ?: continue
+                if (downloadSmallFile(req.url, dest, req.headers)) {
+                    subPaths += dest.absolutePath
+                }
             }
-            record = record.copy(
-                state = DownloadState.DONE, downloadedBytes = finalSize, speedBytesPerSec = 0, etaSeconds = 0,
-                sizeBytes = if (record.sizeBytes > 0) record.sizeBytes else finalSize,
-                error = null, updatedAtMs = System.currentTimeMillis(),
-            )
-            upsert(record)
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            fail(file.fileId, e.message ?: "Download failed")
+        }
+
+        mutex.withLock {
+            val idx = records.indexOfFirst { it.fileId == record.fileId }
+            if (idx >= 0) {
+                records[idx] = records[idx].copy(
+                    localPosterPath = posterLocal,
+                    localBackdropPath = backdropLocal,
+                    localSubtitlePaths = subPaths.distinct(),
+                )
+                publish(persist = true)
+            }
+        }
+    }
+
+    private fun downloadSmallFile(url: String, dest: File, headers: Map<String, String>?): Boolean {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                headers?.forEach { (k, v) -> setRequestProperty(k, v) }
+                connectTimeout = 12_000
+                readTimeout = 20_000
+            }
+            if (conn.responseCode in 200..299) {
+                val tmp = File(dest.parentFile, dest.name + ".tmp")
+                conn.inputStream.use { input ->
+                    tmp.outputStream().use { out -> input.copyTo(out) }
+                }
+                if (tmp.length() > 0L) {
+                    if (dest.exists()) dest.delete()
+                    tmp.renameTo(dest)
+                    true
+                } else {
+                    tmp.delete()
+                    false
+                }
+            } else false
+        } catch (_: Throwable) {
+            false
         } finally {
-            synchronized(this) { jobs.remove(file.fileId) }
+            try {
+                conn?.disconnect()
+            } catch (_: Throwable) {}
         }
     }
 
-    private fun onWifi(): Boolean {
-        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return false
+    private fun deleteFilesFor(record: DownloadRecord) {
+        try { File(record.localPath).delete() } catch (_: Throwable) {}
+        try { File(record.partPath).delete() } catch (_: Throwable) {}
+        record.localPosterPath?.let { try { File(it).delete() } catch (_: Throwable) {} }
+        record.localBackdropPath?.let { try { File(it).delete() } catch (_: Throwable) {} }
+        record.localSubtitlePaths.forEach { try { File(it).delete() } catch (_: Throwable) {} }
+    }
+
+    private fun updateLocked(fileId: String, transform: (DownloadRecord) -> DownloadRecord) {
+        val idx = records.indexOfFirst { it.fileId == fileId }
+        if (idx >= 0) records[idx] = transform(records[idx])
+    }
+
+    private fun publish(persist: Boolean) {
+        val snapshot = records.toList()
+        _downloads.value = snapshot
+        if (persist) {
+            lastDiskFlushMs = System.currentTimeMillis()
+            store.save(snapshot)
+        }
+    }
+
+    private fun updateBackgroundServiceLocked() {
+        val active = records.filter { it.isActive }
+        if (active.isEmpty()) {
+            DownloadService.stop(appContext)
+            return
+        }
+        val totalBytes = active.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+        val doneBytes = active.sumOf { it.downloadedBytes.coerceAtLeast(0L) }
+        val pct = if (totalBytes > 0L) ((doneBytes * 100L) / totalBytes).toInt() else 0
+        val totalSpeed = active.sumOf { if (it.state == DownloadState.DOWNLOADING) it.speedBytesPerSec else 0L }
+        val firstName = active.firstOrNull { it.state == DownloadState.DOWNLOADING }?.name ?: active.first().name
+        DownloadService.update(appContext, active.size, firstName, pct, totalSpeed)
+
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                val js = appContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
+                val info = JobInfo.Builder(
+                    JOB_ID,
+                    ComponentName(appContext, DownloadTransferJobService::class.java),
+                )
+                    .setUserInitiated(true)
+                    .setRequiredNetworkType(
+                        if (active.all { it.wifiOnly }) JobInfo.NETWORK_TYPE_UNMETERED
+                        else JobInfo.NETWORK_TYPE_ANY,
+                    )
+                    .build()
+                js?.schedule(info)
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun registerNetworkCallback() {
+        try {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(
+                req,
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        kickQueue()
+                    }
+                    override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                        ) {
+                            kickQueue()
+                        }
+                    }
+                },
+            )
+        } catch (_: Throwable) {}
+    }
+
+    private fun canUseNetwork(wifiOnly: Boolean): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-    }
-
-    private fun md5Of(file: File): String {
-        val digest = MessageDigest.getInstance("MD5")
-        file.inputStream().use { input ->
-            val buf = ByteArray(256 * 1024)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                digest.update(buf, 0, n)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        if (!hasInternet) return false
+        return if (wifiOnly) {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        } else true
     }
 
     private fun sanitize(name: String): String =
         name.replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank { "download" }
 
-    @Synchronized
-    private fun upsert(record: DownloadRecord) {
-        _downloads.value = _downloads.value.filterNot { it.fileId == record.fileId } + record
-        persist()
-    }
-
-    @Synchronized
-    private fun update(fileId: String, transform: (DownloadRecord) -> DownloadRecord) {
-        _downloads.value = _downloads.value.map { if (it.fileId == fileId) transform(it) else it }
-        persist()
-    }
-
-    private fun fail(fileId: String, message: String) {
-        update(fileId) {
-            it.copy(state = DownloadState.FAILED, error = message,
-                updatedAtMs = System.currentTimeMillis())
-        }
-    }
-
-    private fun persist() {
-        val arr = JSONArray()
-        _downloads.value.forEach { r ->
-            arr.put(JSONObject().apply {
-                put("fileId", r.fileId); put("name", r.name); put("state", r.state.name)
-                put("localPath", r.localPath); put("sizeBytes", r.sizeBytes)
-                put("downloadedBytes", r.downloadedBytes); put("wifiOnly", r.wifiOnly)
-                r.error?.let { put("error", it) }; put("updatedAtMs", r.updatedAtMs)
-                if (r.groupKey.isNotBlank()) put("groupKey", r.groupKey)
-                if (r.groupTitle.isNotBlank()) put("groupTitle", r.groupTitle)
-                r.season?.let { put("season", it) }
-                r.episode?.let { put("episode", it) }
-                r.episodeEnd?.let { put("episodeEnd", it) }
-                r.posterPath?.let { put("posterPath", it) }
-                if (r.isMovie) put("isMovie", true)
-            })
-        }
-        store.write(arr)
-    }
-
-    private fun loadRecords(): List<DownloadRecord> {
-        val arr = store.readArray() ?: return emptyList()
-        val out = mutableListOf<DownloadRecord>()
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val state = runCatching { DownloadState.valueOf(o.optString("state")) }
-                .getOrDefault(DownloadState.PAUSED)
-            out += DownloadRecord(
-                fileId = o.optString("fileId"), name = o.optString("name"),
-                state = if (state == DownloadState.DOWNLOADING || state == DownloadState.QUEUED)
-                    DownloadState.PAUSED else state,
-                localPath = o.optString("localPath"),
-                sizeBytes = o.optLong("sizeBytes"),
-                downloadedBytes = o.optLong("downloadedBytes"),
-                wifiOnly = o.optBoolean("wifiOnly", true),
-                error = o.optString("error").takeIf { it.isNotBlank() },
-                updatedAtMs = o.optLong("updatedAtMs"),
-                groupKey = o.optString("groupKey"),
-                groupTitle = o.optString("groupTitle"),
-                season = if (o.has("season") && !o.isNull("season")) o.optInt("season") else null,
-                episode = if (o.has("episode") && !o.isNull("episode")) o.optInt("episode") else null,
-                episodeEnd = if (o.has("episodeEnd") && !o.isNull("episodeEnd")) o.optInt("episodeEnd") else null,
-                posterPath = o.optString("posterPath").takeIf { it.isNotBlank() },
-                isMovie = o.optBoolean("isMovie", false),
-            )
-        }
-        return out
+    companion object {
+        private const val JOB_ID = 4201
     }
 }
 
-/** Stamp grouping metadata onto a record (Home download clubbing). */
 private fun DownloadRecord.withMeta(meta: DownloadGroupMeta): DownloadRecord = copy(
     groupKey = meta.groupKey.ifBlank { groupKey },
     groupTitle = meta.title.ifBlank { groupTitle },
@@ -296,5 +674,6 @@ private fun DownloadRecord.withMeta(meta: DownloadGroupMeta): DownloadRecord = c
     episode = meta.episode ?: episode,
     episodeEnd = meta.episodeEnd ?: episodeEnd,
     posterPath = meta.posterPath ?: posterPath,
+    backdropPath = meta.backdropPath ?: backdropPath,
     isMovie = meta.isMovie,
 )

@@ -30,6 +30,7 @@ sealed interface DriveAuthState {
 data class DriveSettings(
     val selectedFolders: List<SelectedFolder> = emptyList(),
     val downloadsWifiOnly: Boolean = true,
+    val maxParallelDownloads: Int = 2,
     val hasTmdbToken: Boolean = false, // write-only: token value never exposed to UI
     val hasClientId: Boolean = false,
     val hasSealedClient: Boolean = false,
@@ -40,6 +41,7 @@ interface DriveSettingsStore {
     val authState: StateFlow<DriveAuthState>
     fun setSelectedFolders(folders: List<SelectedFolder>)
     fun setDownloadsWifiOnly(v: Boolean)
+    fun setMaxParallelDownloads(count: Int)
     fun setTmdbToken(token: String?)       // write-only
     fun setClientId(id: String?)
     fun setSealedClient(sealed: String?)

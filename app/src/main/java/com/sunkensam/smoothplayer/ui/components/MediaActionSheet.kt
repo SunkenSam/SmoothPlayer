@@ -1,7 +1,5 @@
 package com.sunkensam.smoothplayer.ui.components
 
-import com.sunkensam.smoothplayer.ui.drive.DriveSettingsSection
-
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +51,7 @@ import com.sunkensam.smoothplayer.data.MediaItem
 import com.sunkensam.smoothplayer.data.RememberScope
 import com.sunkensam.smoothplayer.data.SortMode
 import com.sunkensam.smoothplayer.data.SubAssOverrideMode
+import com.sunkensam.smoothplayer.ui.drive.DriveSettingsSection
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens

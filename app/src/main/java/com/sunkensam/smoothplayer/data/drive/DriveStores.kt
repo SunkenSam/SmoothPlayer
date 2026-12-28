@@ -71,8 +71,14 @@ class DriveSettingsStoreImpl(context: Context, private val secure: SecureStore,
                     for (j in 0 until s.length()) segs += s.optString(j) }
                 folders += SelectedFolder(o.optString("id"), o.optString("name"), segs) }
         } catch (_: Exception) {} }
-        return DriveSettings(folders, prefs.getBoolean("downloads_wifi_only", true),
-            secure.has(SecureKeys.TMDB_TOKEN), secure.has(SecureKeys.CLIENT_ID), secure.has(SecureKeys.SEALED_CLIENT))
+        return DriveSettings(
+            selectedFolders = folders,
+            downloadsWifiOnly = prefs.getBoolean("downloads_wifi_only", true),
+            maxParallelDownloads = prefs.getInt("max_parallel_downloads", 2).coerceIn(1, 3),
+            hasTmdbToken = secure.has(SecureKeys.TMDB_TOKEN),
+            hasClientId = secure.has(SecureKeys.CLIENT_ID),
+            hasSealedClient = secure.has(SecureKeys.SEALED_CLIENT),
+        )
     }
     private fun refresh() { _settings.value = read() }
     override fun setSelectedFolders(folders: List<SelectedFolder>) {
@@ -80,6 +86,10 @@ class DriveSettingsStoreImpl(context: Context, private val secure: SecureStore,
             put("id", f.id); put("name", f.name); put("ancestorSegments", JSONArray(f.ancestorSegments)) }) }
         prefs.edit().putString("selected_folders", arr.toString()).apply(); refresh() }
     override fun setDownloadsWifiOnly(v: Boolean) { prefs.edit().putBoolean("downloads_wifi_only", v).apply(); refresh() }
+    override fun setMaxParallelDownloads(count: Int) {
+        prefs.edit().putInt("max_parallel_downloads", count.coerceIn(1, 3)).apply()
+        refresh()
+    }
     override fun setTmdbToken(token: String?) { secure.put(SecureKeys.TMDB_TOKEN, token?.trim()); refresh() }
     override fun setClientId(id: String?) { secure.put(SecureKeys.CLIENT_ID, id?.trim()); refresh() }
     override fun setSealedClient(sealed: String?) { secure.put(SecureKeys.SEALED_CLIENT, sealed?.trim()); refresh() }

@@ -58,6 +58,9 @@ object CrashStore {
     private fun redact(text: String): String = text
         .replace(Regex("(?i)Bearer\\s+[A-Za-z0-9._\\-]+"), "Bearer <redacted>")
         .replace(Regex("(?i)(Authorization\\s*[:=]\\s*)\\S+"), "$1<redacted>")
+        .replace(Regex("(?i)(refreshSession[\"']?\\s*[:=]\\s*[\"']?)[^\"'\\s,}]+"), "$1<redacted>")
+        .replace(Regex("(?i)(clientSecret[\"']?\\s*[:=]\\s*[\"']?)[^\"'\\s,}]+"), "$1<redacted>")
+        .replace(Regex("GOCSPX-[A-Za-z0-9_\\-]+"), "GOCSPX-<redacted>")
         .replace(Regex("eyJ[A-Za-z0-9._\\-]{20,}"), "<redacted-token>")
 
     fun getLastReport(context: Context): String? {

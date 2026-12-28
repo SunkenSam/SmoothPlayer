@@ -84,7 +84,7 @@ import java.util.Locale
 // Shared Drive UI helpers (same package; reused by the other Drive screens).
 // ---------------------------------------------------------------------------
 
-/** Tiny process-wide bitmap cache so scrolling does not refetch artwork. */
+/** Process-wide bitmap cache backed by disk cache so posters survive restarts offline. */
 private object TmdbBitmapCache {
     private const val MAX_ENTRIES = 96
     private val map = object : LinkedHashMap<String, Bitmap>(MAX_ENTRIES, 0.75f, true) {
@@ -93,16 +93,49 @@ private object TmdbBitmapCache {
     }
 
     @Synchronized
-    fun get(url: String): Bitmap? = map[url]
+    fun get(key: String): Bitmap? = map[key]
 
     @Synchronized
-    fun put(url: String, bitmap: Bitmap) {
-        map[url] = bitmap
+    fun put(key: String, bitmap: Bitmap) {
+        map[key] = bitmap
+    }
+
+    fun diskFile(cacheDir: java.io.File, url: String): java.io.File {
+        val dir = java.io.File(cacheDir, "tmdb_art").apply { mkdirs() }
+        val digest = java.security.MessageDigest.getInstance("SHA-1")
+            .digest(url.toByteArray(Charsets.UTF_8))
+        val name = digest.joinToString("") { "%02x".format(it) } + ".img"
+        return java.io.File(dir, name)
     }
 }
 
-private suspend fun fetchTmdbBitmap(url: String): Bitmap? = withContext(Dispatchers.IO) {
+private suspend fun fetchTmdbBitmap(
+    url: String?,
+    localPath: String?,
+    cacheDir: java.io.File,
+): Bitmap? = withContext(Dispatchers.IO) {
+    val localKey = localPath?.takeIf { it.isNotBlank() }?.let { "file:$it" }
+    if (localKey != null) {
+        TmdbBitmapCache.get(localKey)?.let { return@withContext it }
+        val f = java.io.File(localPath)
+        if (f.exists() && f.length() > 0L) {
+            val decoded = runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
+            if (decoded != null) {
+                TmdbBitmapCache.put(localKey, decoded)
+                return@withContext decoded
+            }
+        }
+    }
+    if (url.isNullOrBlank()) return@withContext null
     TmdbBitmapCache.get(url)?.let { return@withContext it }
+    val disk = runCatching { TmdbBitmapCache.diskFile(cacheDir, url) }.getOrNull()
+    if (disk != null && disk.exists() && disk.length() > 0L) {
+        val decoded = runCatching { BitmapFactory.decodeFile(disk.absolutePath) }.getOrNull()
+        if (decoded != null) {
+            TmdbBitmapCache.put(url, decoded)
+            return@withContext decoded
+        }
+    }
     var connection: HttpURLConnection? = null
     try {
         connection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -112,8 +145,16 @@ private suspend fun fetchTmdbBitmap(url: String): Bitmap? = withContext(Dispatch
             setRequestProperty("Accept", "image/*")
         }
         if (connection.responseCode !in 200..299) return@withContext null
-        val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-        if (bitmap != null) TmdbBitmapCache.put(url, bitmap)
+        val bytes = connection.inputStream.use { it.readBytes() }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
+        TmdbBitmapCache.put(url, bitmap)
+        if (disk != null) {
+            runCatching {
+                val tmp = java.io.File(disk.parentFile, disk.name + ".tmp")
+                tmp.writeBytes(bytes)
+                tmp.renameTo(disk)
+            }
+        }
         bitmap
     } catch (_: Exception) {
         null
@@ -123,9 +164,8 @@ private suspend fun fetchTmdbBitmap(url: String): Bitmap? = withContext(Dispatch
 }
 
 /**
- * TMDB artwork without Coil: loads [url] on IO, caches in memory, and falls
- * back to a placeholder (title initial + video icon) while loading, when the
- * URL is null, or when the fetch fails.
+ * TMDB artwork without Coil: prefers [localPath] (offline sidecar), then disk cache,
+ * then network fetch for [url]. Falls back to a placeholder (title initial + video icon).
  */
 @Composable
 internal fun TmdbArtwork(
@@ -134,12 +174,19 @@ internal fun TmdbArtwork(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     alignment: Alignment = Alignment.Center,
+    localPath: String? = null,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val initial = remember(url, localPath) {
+        localPath?.takeIf { it.isNotBlank() }?.let { TmdbBitmapCache.get("file:$it") }
+            ?: url?.let { TmdbBitmapCache.get(it) }
+    }
     val bitmap by produceState<Bitmap?>(
-        initialValue = url?.let { TmdbBitmapCache.get(it) },
+        initialValue = initial,
         key1 = url,
+        key2 = localPath,
     ) {
-        value = if (url.isNullOrBlank()) null else fetchTmdbBitmap(url)
+        value = fetchTmdbBitmap(url, localPath, context.cacheDir)
     }
     Box(
         modifier = modifier.background(SmoothColors.CardElevated),
@@ -385,6 +432,10 @@ fun DriveHomeScreen(
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit = {},
     onSelectTab: (HomeTab) -> Unit = {},
+    showBellBadge: Boolean = false,
+    onBellClick: () -> Unit = {},
+    activeDownloadCount: Int = 0,
+    downloadProgress: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -415,9 +466,16 @@ fun DriveHomeScreen(
             ?: groups.firstOrNull { !matches[it.groupKey]?.backdropPath.isNullOrBlank() }
             ?: groups.firstOrNull()
     }
-    val activeDownloads = downloads.values.count {
-        it.state == com.sunkensam.smoothplayer.data.drive.DownloadState.DOWNLOADING ||
-            it.state == com.sunkensam.smoothplayer.data.drive.DownloadState.QUEUED
+    val activeDownloads = downloads.values.count { it.isActive }
+    val displayedActiveCount = if (activeDownloadCount > 0) activeDownloadCount else activeDownloads
+    val computedProgress = remember(downloads, downloadProgress) {
+        if (downloadProgress > 0f) downloadProgress
+        else {
+            val active = downloads.values.filter { it.isActive }
+            val total = active.sumOf { it.sizeBytes }
+            val done = active.sumOf { it.downloadedBytes }
+            if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+        }
     }
     val visible = remember(groups, matches, query, sort, branch) {
         val q = query.trim().lowercase(Locale.US)
@@ -447,34 +505,30 @@ fun DriveHomeScreen(
             .fillMaxSize()
             .background(SmoothColors.HomeBg),
     ) {
+        val isWide = maxWidth >= 600.dp
         val isTablet = maxWidth >= 900.dp
         val sidePad = if (isTablet) 36.dp else 16.dp
-        // Hero banner height: was a fixed 230.dp, which dominated tablet
-        // landscape and pushed Continue Watching down.
         val heroHeight = if (isTablet) 180.dp else 160.dp
         Column(Modifier.fillMaxSize()) {
-            // Same top interface line as Home/Recent: Smooth logo +
-            // wordmark, pill navigation (Drive active), search/bell/profile.
-            // Search expands into the Drive library search; the bell opens
-            // Downloads (badge = active downloads); profile opens Drive
-            // settings. Folder/settings/downloads also stay in the
-            // Drive Library row below.
             SmoothTopBar(
                 selectedTab = HomeTab.DRIVE,
-                isTablet = isTablet,
+                isTablet = isWide,
                 sidePad = sidePad,
                 hasHeroBehind = false,
                 searchExpanded = searchExpanded,
                 searchQuery = query,
                 searchPlaceholder = "Search your library",
-                showBellBadge = activeDownloads > 0,
+                showBellBadge = showBellBadge,
+                activeDownloadCount = displayedActiveCount,
+                downloadProgress = computedProgress,
+                onDownloadsClick = onOpenDownloads,
                 onSelectTab = onSelectTab,
                 onToggleSearch = { expanded ->
                     searchExpanded = expanded
                     if (!expanded) query = ""
                 },
                 onSearchChange = { query = it },
-                onBellClick = onOpenDownloads,
+                onBellClick = onBellClick,
                 onSettingsClick = onOpenSettings,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -485,7 +539,7 @@ fun DriveHomeScreen(
             start = sidePad,
             end = sidePad,
             top = SmoothDimens.SpaceMd,
-            bottom = SmoothDimens.Space2xl,
+            bottom = if (isWide) SmoothDimens.Space2xl else 96.dp,
         ),
         horizontalArrangement = Arrangement.spacedBy(SmoothDimens.SpaceMd),
         verticalArrangement = Arrangement.spacedBy(SmoothDimens.SpaceLg),
@@ -500,31 +554,6 @@ fun DriveHomeScreen(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
-                    Box {
-                        RoundIconAction(
-                            icon = SmoothIcons.Queue,
-                            contentDescription = "Downloads",
-                            onClick = onOpenDownloads,
-                            background = SmoothColors.GlassFill,
-                        )
-                        if (activeDownloads > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .clip(CircleShape)
-                                    .background(SmoothColors.Accent)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                            ) {
-                                Text(
-                                    text = activeDownloads.toString(),
-                                    color = SmoothColors.TextMain,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
                     RoundIconAction(
                         icon = SmoothIcons.Folder,
                         contentDescription = "Choose folders",

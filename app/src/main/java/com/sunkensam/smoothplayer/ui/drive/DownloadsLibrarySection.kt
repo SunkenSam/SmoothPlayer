@@ -1,6 +1,7 @@
 package com.sunkensam.smoothplayer.ui.drive
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,10 +22,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,11 +47,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sunkensam.smoothplayer.SmoothPlayerApp
+import com.sunkensam.smoothplayer.data.HistoryEntry
 import com.sunkensam.smoothplayer.data.MediaFormat
 import com.sunkensam.smoothplayer.data.drive.DownloadClub
 import com.sunkensam.smoothplayer.data.drive.DownloadGroupMeta
 import com.sunkensam.smoothplayer.data.drive.DownloadState
 import com.sunkensam.smoothplayer.data.drive.DriveGraph
+import com.sunkensam.smoothplayer.data.drive.DriveHistory
 import com.sunkensam.smoothplayer.data.drive.DriveParser
 import com.sunkensam.smoothplayer.data.drive.TmdbImages
 import com.sunkensam.smoothplayer.data.drive.clubDownloads
@@ -58,19 +66,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * "Downloaded" section for the Home / Your Library page (Rahul,
- * 2026-12-28): completed downloads appear on the main page smartly
- * clubbed by series + season separately (Series A S1, Series B,
- * Series A S2 = three cards; movies single-title). Tapping a club
- * opens its downloaded episodes sorted by episode number; tapping an
- * episode plays the local file offline (PlayerActivity prefers the
- * downloaded file for a Drive id), queued with the rest of the club.
- * The separate Downloads screen (active progress/speed) is unchanged.
- *
- * Renders nothing when there are no completed downloads. Records
- * without persisted grouping metadata backfill from the cached Drive
- * index parsed here; filename parsing is the final fallback
- * (see DownloadGrouping.kt).
+ * "Downloaded" section for the Home page (Plan Phase 5):
+ * - Placed above "Your Library" (right under Continue Watching).
+ * - One card per series + season (movies alone), sorted by recent activity.
+ * - Uses local poster sidecar first so posters appear offline after restart.
+ * - Persists backfilled grouping metadata so records survive index changes.
+ * - Shows watched progress, Play next, Delete season, and Change title.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,33 +82,46 @@ fun DownloadsLibrarySection(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val app = context.applicationContext as SmoothPlayerApp
     val graph = remember { DriveGraph.get(context) }
     val downloadsList by graph.downloads.downloads.collectAsStateWithLifecycle()
     val index by graph.library.index.collectAsStateWithLifecycle()
     val settings by graph.settingsStore.settings.collectAsStateWithLifecycle()
+    val historyEntries by app.historyStore.entries.collectAsStateWithLifecycle()
 
     val hasDone = remember(downloadsList) {
         downloadsList.any { it.state == DownloadState.DONE }
     }
     if (!hasDone) return
 
-    // Backfill metadata for pre-existing downloads from the cached
-    // index. Skipped entirely when every record already carries its
-    // stamped metadata, so Home never pays a parse it doesn't need.
+    val historyByDriveId = remember(historyEntries) {
+        val out = mutableMapOf<String, HistoryEntry>()
+        historyEntries.forEach { entry ->
+            DriveHistory.fileId(entry.uri)?.let { fid -> out[fid] = entry }
+        }
+        out
+    }
+
+    // Backfill & persist metadata for records missing group/backdrop info.
     var libraryMeta by remember {
         mutableStateOf<Map<String, DownloadGroupMeta>>(emptyMap())
     }
     val needsBackfill = remember(downloadsList) {
         downloadsList.any {
-            it.state == DownloadState.DONE && it.groupKey.isBlank() && it.groupTitle.isBlank()
+            it.state == DownloadState.DONE &&
+                (it.groupKey.isBlank() || it.groupTitle.isBlank() || it.backdropPath == null)
         }
     }
     LaunchedEffect(index, settings.selectedFolders, needsBackfill) {
         if (!needsBackfill || index.isEmpty()) return@LaunchedEffect
-        libraryMeta = withContext(Dispatchers.Default) {
+        val meta = withContext(Dispatchers.Default) {
             val parsed = DriveParser.parse(index, settings.selectedFolders, graph.overrides.all())
             val matches = graph.matcher.matchesFor(parsed.groups)
             downloadMetaByFileId(parsed.groups, matches)
+        }
+        libraryMeta = meta
+        if (meta.isNotEmpty()) {
+            graph.downloads.persistBackfill(meta)
         }
     }
 
@@ -119,6 +133,8 @@ fun DownloadsLibrarySection(
     if (clubs.isEmpty()) return
 
     var openClubKey by remember { mutableStateOf<String?>(null) }
+    var renameClub by remember { mutableStateOf<DownloadClub?>(null) }
+    var confirmDeleteClub by remember { mutableStateOf<DownloadClub?>(null) }
     val openClub = clubs.firstOrNull { it.clubKey == openClubKey }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -150,7 +166,12 @@ fun DownloadsLibrarySection(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(clubs, key = { it.clubKey }) { club ->
-                DownloadClubCard(club = club, onClick = { openClubKey = club.clubKey })
+                val watchedCount = club.items.count { historyByDriveId[it.record.fileId]?.finished == true }
+                DownloadClubCard(
+                    club = club,
+                    watchedCount = watchedCount,
+                    onClick = { openClubKey = club.clubKey },
+                )
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -158,6 +179,11 @@ fun DownloadsLibrarySection(
 
     if (openClub != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val queue = openClub.items.map { it.record.fileId }
+        val watchedCount = openClub.items.count { historyByDriveId[it.record.fileId]?.finished == true }
+        val nextItem = openClub.items.firstOrNull { historyByDriveId[it.record.fileId]?.finished != true }
+            ?: openClub.items.firstOrNull()
+
         ModalBottomSheet(
             onDismissRequest = { openClubKey = null },
             sheetState = sheetState,
@@ -166,7 +192,7 @@ fun DownloadsLibrarySection(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 560.dp)
+                    .heightIn(max = 580.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
@@ -174,9 +200,10 @@ fun DownloadsLibrarySection(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TmdbArtwork(
                         url = TmdbImages.posterUrl(openClub.posterPath),
+                        localPath = openClub.localPosterPath,
                         title = openClub.title,
                         modifier = Modifier
-                            .width(52.dp)
+                            .width(56.dp)
                             .aspectRatio(2f / 3f)
                             .clip(RoundedCornerShape(8.dp)),
                     )
@@ -192,20 +219,104 @@ fun DownloadsLibrarySection(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = listOf(
+                            text = listOfNotNull(
                                 openClub.seasonLabel,
                                 openClub.countLabel,
-                                MediaFormat.formatSize(openClub.totalSizeBytes)
-                                    .takeIf { it.isNotBlank() },
-                            ).filterNotNull().joinToString(" • "),
+                                if (!openClub.isMovie && watchedCount > 0) "$watchedCount/${openClub.items.size} watched" else null,
+                                MediaFormat.formatSize(openClub.totalSizeBytes).takeIf { it.isNotBlank() },
+                            ).joinToString(" • "),
                             color = SmoothColors.TextSecondary,
                             fontSize = 12.sp,
                         )
                     }
                 }
+                if (!openClub.isMovie && openClub.items.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(SmoothColors.TrackBg),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth((watchedCount.toFloat() / openClub.items.size.toFloat()).coerceIn(0f, 1f))
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(SmoothColors.Accent),
+                        )
+                    }
+                }
                 Spacer(Modifier.height(14.dp))
-                val queue = openClub.items.map { it.record.fileId }
+                // Action bar: Play next, Change title, Delete season
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (nextItem != null) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(SmoothColors.Accent)
+                                .clickable {
+                                    openClubKey = null
+                                    onPlayDriveFile(
+                                        nextItem.record.fileId,
+                                        openClub.title,
+                                        nextItem.episodeLabel.orEmpty(),
+                                        queue,
+                                    )
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(SmoothIcons.Play, null, tint = SmoothColors.TextMain, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (openClub.isMovie) "Play" else "Play next",
+                                color = SmoothColors.TextMain,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(SmoothColors.GlassFill)
+                            .border(1.dp, SmoothColors.GlassBorder, CircleShape)
+                            .clickable { renameClub = openClub }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(SmoothIcons.Edit, "Change title", tint = SmoothColors.TextMain, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Title", color = SmoothColors.TextMain, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(SmoothColors.GlassFill)
+                            .border(1.dp, SmoothColors.GlassBorder, CircleShape)
+                            .clickable { confirmDeleteClub = openClub },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            SmoothIcons.Delete,
+                            contentDescription = if (openClub.isMovie) "Delete movie" else "Delete season",
+                            tint = SmoothColors.Danger,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
                 openClub.items.forEach { item ->
+                    val hist = historyByDriveId[item.record.fileId]
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -228,13 +339,13 @@ fun DownloadsLibrarySection(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(SmoothColors.Accent),
+                                .background(if (hist?.finished == true) SmoothColors.AccentSoft else SmoothColors.Accent),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                SmoothIcons.Play,
+                                if (hist?.finished == true) SmoothIcons.Check else SmoothIcons.Play,
                                 contentDescription = "Play offline",
-                                tint = SmoothColors.TextMain,
+                                tint = if (hist?.finished == true) SmoothColors.Accent else SmoothColors.TextMain,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -258,6 +369,24 @@ fun DownloadsLibrarySection(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            if (hist != null && hist.progressFraction > 0.02f && !hist.finished) {
+                                Spacer(Modifier.height(5.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(SmoothColors.TrackBg),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(hist.progressFraction)
+                                            .height(3.dp)
+                                            .clip(CircleShape)
+                                            .background(SmoothColors.Accent),
+                                    )
+                                }
+                            }
                         }
                         MediaFormat.formatSize(item.record.sizeBytes)
                             .takeIf { it.isNotBlank() }?.let { size ->
@@ -269,10 +398,116 @@ fun DownloadsLibrarySection(
             }
         }
     }
+
+    renameClub?.let { club ->
+        var titleDraft by remember(club.clubKey) { mutableStateOf(club.title) }
+        var seasonDraft by remember(club.clubKey) { mutableStateOf(club.season?.toString().orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { renameClub = null },
+            containerColor = SmoothColors.CardElevated,
+            title = { Text("Change title", color = SmoothColors.TextMain, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = titleDraft,
+                        onValueChange = { titleDraft = it },
+                        singleLine = true,
+                        label = { Text("Title", color = SmoothColors.TextSecondary) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = SmoothColors.TextMain,
+                            unfocusedTextColor = SmoothColors.TextMain,
+                            focusedBorderColor = SmoothColors.Accent,
+                            unfocusedBorderColor = SmoothColors.GlassBorder,
+                        ),
+                    )
+                    if (!club.isMovie) {
+                        OutlinedTextField(
+                            value = seasonDraft,
+                            onValueChange = { s -> seasonDraft = s.filter { it.isDigit() } },
+                            singleLine = true,
+                            label = { Text("Season number (optional)", color = SmoothColors.TextSecondary) },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = SmoothColors.TextMain,
+                                unfocusedTextColor = SmoothColors.TextMain,
+                                focusedBorderColor = SmoothColors.Accent,
+                                unfocusedBorderColor = SmoothColors.GlassBorder,
+                            ),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = titleDraft.trim()
+                        if (trimmed.isNotEmpty()) {
+                            graph.downloads.updateGroupMeta(
+                                fileIds = club.items.map { it.record.fileId },
+                                title = trimmed,
+                                season = if (club.isMovie) null else seasonDraft.toIntOrNull(),
+                                isMovie = club.isMovie,
+                            )
+                        }
+                        renameClub = null
+                    },
+                ) {
+                    Text("Save", color = SmoothColors.Accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameClub = null }) {
+                    Text("Cancel", color = SmoothColors.TextSecondary)
+                }
+            },
+        )
+    }
+
+    confirmDeleteClub?.let { club ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteClub = null },
+            containerColor = SmoothColors.CardElevated,
+            title = {
+                Text(
+                    text = "Delete ${if (club.isMovie) "movie" else "season"}?",
+                    color = SmoothColors.TextMain,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = "Remove ${club.items.size} downloaded file(s) " +
+                        "(${MediaFormat.formatSize(club.totalSizeBytes)}) from this device? " +
+                        "They stay in Google Drive.",
+                    color = SmoothColors.TextSecondary,
+                    fontSize = 14.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        graph.downloads.deleteMany(club.items.map { it.record.fileId })
+                        confirmDeleteClub = null
+                        openClubKey = null
+                    },
+                ) {
+                    Text("Delete", color = SmoothColors.Danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteClub = null }) {
+                    Text("Keep", color = SmoothColors.TextSecondary)
+                }
+            },
+        )
+    }
 }
 
 @Composable
-private fun DownloadClubCard(club: DownloadClub, onClick: () -> Unit) {
+private fun DownloadClubCard(
+    club: DownloadClub,
+    watchedCount: Int,
+    onClick: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .width(150.dp)
@@ -284,6 +519,7 @@ private fun DownloadClubCard(club: DownloadClub, onClick: () -> Unit) {
         Box {
             TmdbArtwork(
                 url = TmdbImages.posterUrl(club.posterPath),
+                localPath = club.localPosterPath,
                 title = club.title,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -306,6 +542,22 @@ private fun DownloadClubCard(club: DownloadClub, onClick: () -> Unit) {
                     maxLines = 1,
                 )
             }
+            if (!club.isMovie && watchedCount > 0 && club.items.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(SmoothColors.TrackBg),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth((watchedCount.toFloat() / club.items.size.toFloat()).coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .background(SmoothColors.Accent),
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -318,10 +570,11 @@ private fun DownloadClubCard(club: DownloadClub, onClick: () -> Unit) {
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            text = listOf(
+            text = listOfNotNull(
                 club.seasonLabel,
+                if (!club.isMovie && watchedCount > 0) "$watchedCount/${club.items.size}" else null,
                 MediaFormat.formatSize(club.totalSizeBytes).takeIf { it.isNotBlank() },
-            ).filterNotNull().joinToString(" • "),
+            ).joinToString(" • "),
             color = SmoothColors.TextSecondary,
             fontSize = 12.sp,
             maxLines = 1,

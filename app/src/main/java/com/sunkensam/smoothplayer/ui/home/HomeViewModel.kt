@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.sunkensam.smoothplayer.SmoothPlayerApp
 import com.sunkensam.smoothplayer.data.AppSettings
@@ -51,7 +52,10 @@ data class HomeUiState(
     val hasNewFiles: Boolean get() = newFiles.isNotEmpty()
 }
 
-class HomeViewModel(application: Application) : AndroidViewModel(application) {
+class HomeViewModel(
+    application: Application,
+    private val savedStateHandle: SavedStateHandle,
+) : AndroidViewModel(application) {
 
     private val app = application as SmoothPlayerApp
     private val historyStore = app.historyStore
@@ -59,7 +63,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val mediaRepo = app.mediaRepository
     val thumbCache = app.thumbnailCache
 
-    private val _uiState = MutableStateFlow(HomeUiState(settings = settingsStore.settings.value))
+    private val initialStack: List<AppRoute> =
+        AppBackStack.deserialize(savedStateHandle.get<ArrayList<String>>(KEY_BACK_STACK))
+
+    private val _backStack = MutableStateFlow(initialStack)
+    val backStack: StateFlow<List<AppRoute>> = _backStack.asStateFlow()
+
+    private val _uiState = MutableStateFlow(
+        HomeUiState(
+            selectedTab = AppBackStack.currentTab(initialStack),
+            folderFilter = AppBackStack.currentFolder(initialStack),
+            settings = settingsStore.settings.value,
+        ),
+    )
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     init {
@@ -87,6 +103,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+        }
+    }
+
+    private fun updateStack(next: List<AppRoute>) {
+        _backStack.value = next
+        savedStateHandle[KEY_BACK_STACK] = AppBackStack.serialize(next)
+        _uiState.update {
+            it.copy(
+                selectedTab = AppBackStack.currentTab(next),
+                folderFilter = AppBackStack.currentFolder(next),
+                showWatchLaterOnly = false,
+            )
         }
     }
 
@@ -162,21 +190,38 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(tab: HomeTab) {
-        _uiState.update {
-            it.copy(
-                selectedTab = tab,
-                folderFilter = null,
-                showWatchLaterOnly = false,
-            )
-        }
+        updateStack(AppBackStack.selectTab(_backStack.value, tab))
+    }
+
+    fun navigate(route: AppRoute) {
+        updateStack(AppBackStack.push(_backStack.value, route))
+    }
+
+    fun replaceTop(route: AppRoute) {
+        updateStack(AppBackStack.replaceTop(_backStack.value, route))
+    }
+
+    fun popRoute(): Boolean {
+        val cur = _backStack.value
+        if (cur.size <= 1) return false
+        updateStack(AppBackStack.pop(cur))
+        return true
+    }
+
+    fun openDownloads() {
+        navigate(AppRoute.Downloads)
     }
 
     fun openFolder(folderKey: String) {
-        _uiState.update { it.copy(folderFilter = folderKey) }
+        navigate(AppRoute.Folder(folderKey))
     }
 
     fun clearFolderFilter() {
-        _uiState.update { it.copy(folderFilter = null) }
+        if (_backStack.value.lastOrNull() is AppRoute.Folder) {
+            popRoute()
+        } else {
+            _uiState.update { it.copy(folderFilter = null) }
+        }
     }
 
     fun toggleSearchExpanded(expanded: Boolean) {
@@ -252,5 +297,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         mediaRepo.unregisterObserver()
         super.onCleared()
+    }
+
+    companion object {
+        private const val KEY_BACK_STACK = "app_back_stack"
     }
 }

@@ -23,6 +23,9 @@ data class DownloadGroupMeta(
     val episode: Int? = null,
     val episodeEnd: Int? = null,
     val posterPath: String? = null,
+    val backdropPath: String? = null,
+    val localPosterPath: String? = null,
+    val localBackdropPath: String? = null,
     val isMovie: Boolean = false,
 ) {
     val isUsable: Boolean get() = groupKey.isNotBlank() || title.isNotBlank()
@@ -31,9 +34,16 @@ data class DownloadGroupMeta(
 /** Metadata persisted on a record, if any. */
 val DownloadRecord.groupMeta: DownloadGroupMeta
     get() = DownloadGroupMeta(
-        groupKey = groupKey, title = groupTitle, season = season,
-        episode = episode, episodeEnd = episodeEnd,
-        posterPath = posterPath, isMovie = isMovie,
+        groupKey = groupKey,
+        title = groupTitle,
+        season = season,
+        episode = episode,
+        episodeEnd = episodeEnd,
+        posterPath = posterPath,
+        backdropPath = backdropPath,
+        localPosterPath = localPosterPath,
+        localBackdropPath = localBackdropPath,
+        isMovie = isMovie,
     )
 
 /** One downloaded file inside a club, with its resolved metadata. */
@@ -62,6 +72,9 @@ data class DownloadClub(
     val season: Int?,
     val isMovie: Boolean,
     val posterPath: String?,
+    val backdropPath: String? = null,
+    val localPosterPath: String? = null,
+    val localBackdropPath: String? = null,
     val items: List<DownloadedItem>,
 ) {
     val episodeCount: Int get() = items.size
@@ -97,14 +110,19 @@ fun downloadMetaByFileId(
         val match = matches[group.groupKey]
         val title = match?.title?.takeIf { it.isNotBlank() } ?: group.displayTitle
         val poster = match?.posterPath
+        val backdrop = match?.backdropPath
         when (group) {
             is ShowTitleGroup -> {
                 group.seasons.forEach { (season, slots) ->
                     slots.forEach { slot ->
                         val meta = DownloadGroupMeta(
-                            groupKey = group.groupKey, title = title,
-                            season = season, episode = slot.episode,
-                            posterPath = poster, isMovie = false,
+                            groupKey = group.groupKey,
+                            title = title,
+                            season = season,
+                            episode = slot.episode,
+                            posterPath = poster,
+                            backdropPath = backdrop,
+                            isMovie = false,
                         )
                         out[slot.primaryFileId] = meta
                         slot.variantFileIds.forEach { out[it] = meta }
@@ -118,8 +136,11 @@ fun downloadMetaByFileId(
                         out.putIfAbsent(
                             id,
                             DownloadGroupMeta(
-                                groupKey = group.groupKey, title = title,
-                                posterPath = poster, isMovie = false,
+                                groupKey = group.groupKey,
+                                title = title,
+                                posterPath = poster,
+                                backdropPath = backdrop,
+                                isMovie = false,
                             ),
                         )
                     }
@@ -127,8 +148,11 @@ fun downloadMetaByFileId(
             is MovieLibraryGroup -> {
                 (group.fileIdsInPlayOrder + group.variantFileIds).forEach { id ->
                     out[id] = DownloadGroupMeta(
-                        groupKey = group.groupKey, title = title,
-                        posterPath = poster, isMovie = true,
+                        groupKey = group.groupKey,
+                        title = title,
+                        posterPath = poster,
+                        backdropPath = backdrop,
+                        isMovie = true,
                     )
                 }
             }
@@ -155,37 +179,68 @@ fun clubDownloads(
         val fromLibrary = libraryMeta[record.fileId]
         val meta = when {
             persisted.isUsable -> persisted.copy(
-                // Fill gaps (e.g. poster matched after download) from
+                // Fill gaps (e.g. poster/backdrop matched after download) from
                 // the library without overriding what was stamped.
                 title = persisted.title.ifBlank { fromLibrary?.title.orEmpty() },
                 season = persisted.season ?: fromLibrary?.season,
                 episode = persisted.episode ?: fromLibrary?.episode,
                 episodeEnd = persisted.episodeEnd ?: fromLibrary?.episodeEnd,
                 posterPath = persisted.posterPath ?: fromLibrary?.posterPath,
+                backdropPath = persisted.backdropPath ?: fromLibrary?.backdropPath,
+                localPosterPath = persisted.localPosterPath ?: record.localPosterPath,
+                localBackdropPath = persisted.localBackdropPath ?: record.localBackdropPath,
             )
-            fromLibrary != null -> fromLibrary
-            else -> filenameMeta(record) ?: DownloadGroupMeta(
+            fromLibrary != null -> fromLibrary.copy(
+                localPosterPath = record.localPosterPath,
+                localBackdropPath = record.localBackdropPath,
+            )
+            else -> (filenameMeta(record) ?: DownloadGroupMeta(
                 groupKey = "file:${record.fileId}",
                 title = cleanDownloadTitle(record.name),
+            )).copy(
+                localPosterPath = record.localPosterPath,
+                localBackdropPath = record.localBackdropPath,
             )
         }
         DownloadedItem(record, meta)
     }
 
+    // Build an unambiguous mapping from normalized show title -> canonical
+    // library groupKey so filename-parsed items for the same show merge into
+    // the library card instead of splitting into two cards.
+    val libKeysByTitle = mutableMapOf<String, MutableSet<String>>()
+    items.forEach { item ->
+        val key = item.meta.groupKey
+        val norm = normalizeTitle(item.meta.title)
+        if (!item.meta.isMovie && norm.isNotBlank() && key.isNotBlank() &&
+            !key.startsWith("name:") && !key.startsWith("file:")
+        ) {
+            libKeysByTitle.getOrPut(norm) { mutableSetOf() }.add(key)
+        }
+    }
+    val canonicalByTitle = libKeysByTitle
+        .filterValues { it.size == 1 }
+        .mapValues { it.value.first() }
+
     return items
-        .groupBy { clubKeyOf(it.meta, it.record) }
+        .groupBy { clubKeyOf(it.meta, it.record, canonicalByTitle) }
         .map { (key, clubItems) ->
             val sorted = clubItems.sortedWith(
                 compareBy<DownloadedItem> { it.meta.episode ?: Int.MAX_VALUE }
                     .thenBy { it.record.name.lowercase() },
             )
-            val first = sorted.first().meta
+            val bestMeta = sorted.firstOrNull {
+                !it.meta.groupKey.startsWith("name:") && !it.meta.groupKey.startsWith("file:")
+            }?.meta ?: sorted.first().meta
             DownloadClub(
                 clubKey = key,
-                title = first.title.ifBlank { cleanDownloadTitle(sorted.first().record.name) },
-                season = first.season,
-                isMovie = first.isMovie,
+                title = bestMeta.title.ifBlank { cleanDownloadTitle(sorted.first().record.name) },
+                season = bestMeta.season,
+                isMovie = bestMeta.isMovie,
                 posterPath = sorted.firstNotNullOfOrNull { it.meta.posterPath },
+                backdropPath = sorted.firstNotNullOfOrNull { it.meta.backdropPath },
+                localPosterPath = sorted.firstNotNullOfOrNull { it.meta.localPosterPath },
+                localBackdropPath = sorted.firstNotNullOfOrNull { it.meta.localBackdropPath },
                 items = sorted,
             )
         }
@@ -196,10 +251,19 @@ fun clubDownloads(
         )
 }
 
-private fun clubKeyOf(meta: DownloadGroupMeta, record: DownloadRecord): String {
-    val base = meta.groupKey.ifBlank {
-        if (meta.title.isNotBlank()) "name:${normalizeTitle(meta.title)}"
-        else "file:${record.fileId}"
+private fun clubKeyOf(
+    meta: DownloadGroupMeta,
+    record: DownloadRecord,
+    canonicalByTitle: Map<String, String> = emptyMap(),
+): String {
+    val norm = normalizeTitle(meta.title)
+    val rawKey = meta.groupKey
+    val base = when {
+        !meta.isMovie && (rawKey.isBlank() || rawKey.startsWith("name:")) && norm in canonicalByTitle ->
+            canonicalByTitle.getValue(norm)
+        rawKey.isNotBlank() -> rawKey
+        norm.isNotBlank() -> "name:$norm"
+        else -> "file:${record.fileId}"
     }
     return when {
         meta.isMovie -> "movie:$base"
@@ -252,9 +316,11 @@ private fun filenameMeta(record: DownloadRecord): DownloadGroupMeta? {
 private fun normalizeTitle(title: String): String =
     title.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
 
+private val MEDIA_EXT_SUFFIX = Regex("""(?i)\.(mkv|mp4|mov|m4v|avi|webm|wmv|flv|ts|m2ts|mpg|mpeg|ogv|3gp|mp3|m4a|aac|flac|ogg|opus|wav|wma|mka|ape|m4b)$""")
+
 /** "The.Office.S02E03" prefix / raw filename -> readable title. */
 fun cleanDownloadTitle(raw: String): String {
-    var s = raw.substringBeforeLast('.', raw)
+    var s = raw.replace(MEDIA_EXT_SUFFIX, "")
     s = s.replace(Regex("[._]+"), " ")
     s = s.replace(Regex("""\s*[-–—]\s*$"""), "")
     s = s.replace(Regex("""\s+"""), " ").trim()

@@ -55,6 +55,9 @@ fun SmoothTopBar(
     modifier: Modifier = Modifier,
     searchPlaceholder: String = "Search videos, audio, folders…",
     showBellBadge: Boolean = false,
+    activeDownloadCount: Int = 0,
+    downloadProgress: Float = 0f,
+    onDownloadsClick: (() -> Unit)? = null,
 ) {
     val bgBrush = if (hasHeroBehind) {
         Brush.verticalGradient(listOf(SmoothColors.GradientDark.copy(alpha = 0.78f), Color.Transparent))
@@ -79,7 +82,7 @@ fun SmoothTopBar(
             )
             if (isTablet) {
                 Spacer(Modifier.weight(1f))
-                // Centered pill tabs synced with bottom nav
+                // Centered pill tabs shown on wide screens (bottom bar hidden there)
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
@@ -117,6 +120,64 @@ fun SmoothTopBar(
                 background = SmoothColors.GlassFill,
                 size = 40.dp,
             )
+            if (onDownloadsClick != null) {
+                Spacer(Modifier.width(8.dp))
+                Box(modifier = Modifier.size(40.dp)) {
+                    RoundIconAction(
+                        icon = SmoothIcons.Download,
+                        contentDescription = "Downloads",
+                        onClick = onDownloadsClick,
+                        background = SmoothColors.GlassFill,
+                        size = 40.dp,
+                    )
+                    if (activeDownloadCount > 0) {
+                        androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
+                            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 2.5.dp.toPx(),
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            )
+                            val inset = 2.dp.toPx()
+                            val arcSize = androidx.compose.ui.geometry.Size(
+                                size.width - inset * 2,
+                                size.height - inset * 2,
+                            )
+                            val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+                            drawArc(
+                                color = SmoothColors.Accent.copy(alpha = 0.28f),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = stroke,
+                            )
+                            drawArc(
+                                color = SmoothColors.Accent,
+                                startAngle = -90f,
+                                sweepAngle = (downloadProgress.coerceIn(0f, 1f) * 360f).coerceAtLeast(18f),
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = stroke,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .clip(CircleShape)
+                                .background(SmoothColors.Accent)
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                text = if (activeDownloadCount > 99) "99+" else activeDownloadCount.toString(),
+                                color = SmoothColors.TextMain,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.width(8.dp))
             Box {
                 RoundIconAction(

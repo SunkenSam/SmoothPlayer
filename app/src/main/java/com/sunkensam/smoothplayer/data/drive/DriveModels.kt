@@ -15,6 +15,7 @@ data class DriveFileItem(
     val selectedRootId: String = "", val shortcutTargetId: String? = null,
     val md5: String? = null, val durationMs: Long? = null,
     val width: Int? = null, val height: Int? = null,
+    val shortcutTargetMime: String? = null,
 ) {
     val isFolder get() = mime == MIME_FOLDER
     val isShortcut get() = mime == MIME_SHORTCUT

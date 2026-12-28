@@ -22,7 +22,11 @@ class DriveGraph(context: Context) {
     val library: DriveLibrary = DriveLibrary(context, auth) { settingsStore.settings.value }
     val overrides: OverrideStore = FileOverrideStore(context)
     val tmdbCache: TmdbCacheStore = FileTmdbCacheStore(context)
-    val downloads: DriveDownloadEngine = DriveDownloadEngine(context, library)
+    val downloads: DriveDownloadEngine = DriveDownloadEngine(
+        context,
+        library,
+        maxParallelProvider = { settingsStore.settings.value.maxParallelDownloads },
+    )
     val tmdbClient = TmdbClient(secure)
     val matcher = TmdbMatcher(tmdbClient, tmdbCache, overrides, JsonTmdbSeasonStore(context))
     companion object {

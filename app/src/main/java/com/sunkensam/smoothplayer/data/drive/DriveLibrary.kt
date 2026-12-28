@@ -5,8 +5,11 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -34,10 +37,11 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
             val found = ConcurrentHashMap<String, DriveFileItem>() // dedupe by fileId (parent+child roots)
             val visited = ConcurrentHashMap.newKeySet<String>()
             val folders = AtomicInteger(0)
+            val semaphore = Semaphore(4)
             coroutineScope {
-                // Parallel branch listing: each root branch recurses with async children.
+                // Parallel branch listing capped to 4 concurrent folder requests.
                 roots.map { root -> async(Dispatchers.IO) {
-                    walk(token, root.id, root.ancestorSegments + root.name, listOf(root.id), root.id, found, visited, folders) } }
+                    walk(token, root.id, root.ancestorSegments + root.name, listOf(root.id), root.id, found, visited, folders, semaphore) } }
                     .awaitAll()
             }
             val list = found.values.sortedWith(compareBy({ it.ancestorSegments.joinToString("/") }, { it.name.lowercase() }))
@@ -50,10 +54,10 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
 
     private suspend fun walk(token: String, folderId: String, segments: List<String>,
         chain: List<String>, rootId: String, found: ConcurrentHashMap<String, DriveFileItem>,
-        visited: MutableSet<String>, folders: AtomicInteger) {
+        visited: MutableSet<String>, folders: AtomicInteger, semaphore: Semaphore) {
         if (!visited.add(folderId)) return
         folders.incrementAndGet()
-        val children = listFolder(token, folderId)
+        val children = semaphore.withPermit { listFolder(token, folderId) }
         coroutineScope {
             val jobs = mutableListOf<Deferred<Unit>>()
             for (child in children) {
@@ -61,9 +65,17 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
                     parentChainIds = chain, selectedRootId = rootId)
                 when {
                     item.isFolder -> jobs += async(Dispatchers.IO) {
-                        walk(token, item.fileId, segments + item.name, chain + item.fileId, rootId, found, visited, folders) }
-                    item.isShortcut -> { // keep marker; resolve target id, skip traversing target folder here
-                        found.putIfAbsent(item.fileId, item) }
+                        walk(token, item.fileId, segments + item.name, chain + item.fileId, rootId, found, visited, folders, semaphore) }
+                    item.isShortcut -> {
+                        val targetId = item.shortcutTargetId
+                        if (targetId != null && item.shortcutTargetMime == FOLDER_MIME) {
+                            jobs += async(Dispatchers.IO) {
+                                walk(token, targetId, segments + item.name, chain + targetId, rootId, found, visited, folders, semaphore)
+                            }
+                        } else {
+                            found.putIfAbsent(item.fileId, item)
+                        }
+                    }
                     else -> found.putIfAbsent(item.fileId, item)
                 }
             }
@@ -71,7 +83,7 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
         }
     }
 
-    private fun listFolder(token: String, folderId: String): List<DriveFileItem> {
+    private suspend fun listFolder(token: String, folderId: String): List<DriveFileItem> {
         val out = mutableListOf<DriveFileItem>(); var page: String? = null
         do {
             val q = URLEncoder.encode("'$folderId' in parents and trashed = false", "UTF-8")
@@ -80,18 +92,22 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
             var url = "https://www.googleapis.com/drive/v3/files?q=$q&fields=$fields&pageSize=1000" +
                 "&supportsAllDrives=true&includeItemsFromAllDrives=true&orderBy=folder,name"
             if (page != null) url += "&pageToken=${URLEncoder.encode(page, "UTF-8")}"
-            val (code, body) = httpGet(url, token)
+            val (code, body) = httpGetWithRetry(url, token)
             if (code == 401) throw IllegalStateException("Drive session expired (401) — refresh and retry")
             if (code !in 200..299) throw IllegalStateException("Drive list failed ($code)")
             val obj = JSONObject(body); val arr = obj.optJSONArray("files") ?: JSONArray()
             for (i in 0 until arr.length()) { val f = arr.optJSONObject(i) ?: continue
                 val vm = f.optJSONObject("videoMediaMetadata")
+                val shortcut = f.optJSONObject("shortcutDetails")
+                val targetId = shortcut?.optString("targetId")?.takeIf { it.isNotBlank() }
+                val targetMime = shortcut?.optString("targetMimeType")?.takeIf { it.isNotBlank() }
                 out += DriveFileItem(
                     fileId = f.optString("id"), name = f.optString("name"), mime = f.optString("mimeType"),
                     sizeBytes = f.optString("size").toLongOrNull() ?: 0,
                     modifiedTimeMs = try { Instant.parse(f.optString("modifiedTime")).toEpochMilli() } catch (_: Exception) { 0 },
                     md5 = f.optString("md5Checksum").takeIf { it.isNotBlank() },
-                    shortcutTargetId = f.optJSONObject("shortcutDetails")?.optString("targetId")?.takeIf { it.isNotBlank() },
+                    shortcutTargetId = targetId,
+                    shortcutTargetMime = targetMime,
                     durationMs = vm?.optString("durationMillis")?.toLongOrNull(),
                     width = vm?.optInt("width")?.takeIf { it > 0 }, height = vm?.optInt("height")?.takeIf { it > 0 }) }
             page = obj.optString("nextPageToken").takeIf { it.isNotBlank() }
@@ -126,12 +142,46 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
              it.name.lowercase().startsWith("$base.") || it.name.lowercase().startsWith("$base-")) }
     }
 
+    private suspend fun httpGetWithRetry(url: String, token: String): Pair<Int, String> {
+        var lastError: Exception? = null
+        var attempt = 0
+        while (attempt < 3) {
+            attempt++
+            try {
+                val res = httpGet(url, token)
+                val code = res.first
+                if (code == 429 || code in 500..599) {
+                    if (attempt < 3) {
+                        delay(500L * (1L shl (attempt - 1)))
+                        continue
+                    }
+                }
+                return res
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt < 3) delay(500L * (1L shl (attempt - 1)))
+            }
+        }
+        throw lastError ?: IOException("Drive request failed after retries")
+    }
+
     private fun httpGet(url: String, token: String): Pair<Int, String> {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            setRequestProperty("Authorization", "Bearer $token"); connectTimeout = 15000; readTimeout = 30000 }
-        val code = conn.responseCode
-        val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
-        return code to body
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("Authorization", "Bearer $token")
+                connectTimeout = 15000
+                readTimeout = 30000
+            }
+            val code = conn.responseCode
+            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            code to body
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     private fun saveCache(list: List<DriveFileItem>) {
@@ -140,6 +190,7 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
             put("modifiedTimeMs", f.modifiedTimeMs); put("ancestorSegments", JSONArray(f.ancestorSegments))
             put("parentId", f.parentId); put("parentChainIds", JSONArray(f.parentChainIds))
             put("selectedRootId", f.selectedRootId); f.shortcutTargetId?.let { put("shortcutTargetId", it) }
+            f.shortcutTargetMime?.let { put("shortcutTargetMime", it) }
             f.md5?.let { put("md5", it) }; f.durationMs?.let { put("durationMs", it) }
             f.width?.let { put("width", it) }; f.height?.let { put("height", it) } }) }
         cacheFile.write(arr)
@@ -154,9 +205,14 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
                 o.optString("parentId"), strs("parentChainIds"), o.optString("selectedRootId"),
                 o.optString("shortcutTargetId").takeIf { it.isNotBlank() },
                 o.optString("md5").takeIf { it.isNotBlank() },
-                if (o.has("durationMs")) o.optLong("durationMs") else null,
-                if (o.has("width")) o.optInt("width") else null,
-                if (o.has("height")) o.optInt("height") else null) }
+                if (o.has("durationMs") && !o.isNull("durationMs")) o.optLong("durationMs") else null,
+                if (o.has("width") && !o.isNull("width")) o.optInt("width") else null,
+                if (o.has("height") && !o.isNull("height")) o.optInt("height") else null,
+                o.optString("shortcutTargetMime").takeIf { it.isNotBlank() }) }
         return out
+    }
+
+    companion object {
+        private const val FOLDER_MIME = "application/vnd.google-apps.folder"
     }
 }

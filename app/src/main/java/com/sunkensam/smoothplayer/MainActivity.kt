@@ -1,6 +1,7 @@
 package com.sunkensam.smoothplayer
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,10 +10,13 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -32,8 +36,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,24 +52,35 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.sunkensam.smoothplayer.data.CrashStore
 import com.sunkensam.smoothplayer.data.HistoryEntry
-import com.sunkensam.smoothplayer.data.MediaItem
-import com.sunkensam.smoothplayer.data.drive.DriveGraph
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
 import com.sunkensam.smoothplayer.data.HomeTab
+import com.sunkensam.smoothplayer.data.MediaItem
+import com.sunkensam.smoothplayer.data.drive.DownloadGroupMeta
+import com.sunkensam.smoothplayer.data.drive.DownloadService
+import com.sunkensam.smoothplayer.data.drive.DownloadState
+import com.sunkensam.smoothplayer.data.drive.DriveGraph
+import com.sunkensam.smoothplayer.data.drive.DriveParser
+import com.sunkensam.smoothplayer.data.drive.downloadMetaByFileId
+import com.sunkensam.smoothplayer.ui.components.NewFilesBottomSheet
+import com.sunkensam.smoothplayer.ui.drive.DownloadsScreen
 import com.sunkensam.smoothplayer.ui.drive.DriveHostScreen
+import com.sunkensam.smoothplayer.ui.home.AppRoute
 import com.sunkensam.smoothplayer.ui.home.HomeScreen
 import com.sunkensam.smoothplayer.ui.home.HomeViewModel
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
 import com.sunkensam.smoothplayer.ui.theme.SmoothPlayerTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: HomeViewModel by viewModels()
     private var crashReportDialog by mutableStateOf<String?>(null)
+    private var pendingDeleteItem: MediaItem? = null
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -86,12 +104,24 @@ class MainActivity : ComponentActivity() {
         launchPlayer(uri, uri.lastPathSegment ?: "Video", folder = "", fromStart = false, isVideo = true)
     }
 
+    private val deletePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val item = pendingDeleteItem
+        pendingDeleteItem = null
+        if (result.resultCode == Activity.RESULT_OK && item != null) {
+            viewModel.removeFromHistory(item.uriString)
+            viewModel.rescan()
+            Toast.makeText(this, "Deleted ${item.cleanTitle}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         crashReportDialog = CrashStore.consumePendingReport(this)
-        handleDriveAuthIntent(intent)
+        handleIncomingIntent(intent)
 
         val granted = hasMediaPermission()
         viewModel.setHasPermission(granted)
@@ -104,50 +134,185 @@ class MainActivity : ComponentActivity() {
         setContent {
             SmoothPlayerTheme {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
-                if (state.selectedTab == HomeTab.DRIVE) {
-                    DriveHostScreen(
-                        onPlayDriveFile = { fileId, title, label, queue ->
-                            launchDrivePlayer(fileId, title, label, queue)
+                val backStack by viewModel.backStack.collectAsStateWithLifecycle()
+                val currentRoute = backStack.lastOrNull() ?: AppRoute.Tab(HomeTab.HOME)
+                val saveableHolder = rememberSaveableStateHolder()
+                val graph = remember { DriveGraph.get(this@MainActivity) }
+                val downloadsList by graph.downloads.downloads.collectAsStateWithLifecycle()
+                val driveIndex by graph.library.index.collectAsStateWithLifecycle()
+                val driveSettings by graph.settingsStore.settings.collectAsStateWithLifecycle()
+
+                var showDriveBellSheet by remember { mutableStateOf(false) }
+
+                val activeItems = remember(downloadsList) {
+                    downloadsList.filter { it.isActive }
+                }
+                val activeDownloadCount = activeItems.size
+                val downloadProgress = remember(activeItems) {
+                    val total = activeItems.sumOf { it.sizeBytes }
+                    val done = activeItems.sumOf { it.downloadedBytes }
+                    if (total > 0L) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                }
+
+                // Exact Back priority order:
+                // 1) dialog/sheet  2) search  3) back stack pop  4) exit on root Home.
+                BackHandler(enabled = crashReportDialog != null) {
+                    crashReportDialog = null
+                }
+                BackHandler(enabled = crashReportDialog == null && showDriveBellSheet) {
+                    showDriveBellSheet = false
+                }
+                BackHandler(enabled = crashReportDialog == null && !showDriveBellSheet && state.searchExpanded) {
+                    viewModel.toggleSearchExpanded(false)
+                }
+                BackHandler(enabled = crashReportDialog == null && !showDriveBellSheet && !state.searchExpanded && backStack.size > 1) {
+                    viewModel.popRoute()
+                }
+
+                val stateKey = when (currentRoute) {
+                    AppRoute.Downloads -> "downloads"
+                    is AppRoute.DriveDetail, AppRoute.DriveSettings, AppRoute.FolderPicker -> currentRoute.saveKey
+                    is AppRoute.Tab -> currentRoute.tab.name
+                    is AppRoute.Folder -> "folder:${currentRoute.key}"
+                }
+
+                saveableHolder.SaveableStateProvider(stateKey) {
+                    when {
+                        currentRoute == AppRoute.Downloads -> {
+                            var libraryMeta by remember {
+                                mutableStateOf<Map<String, DownloadGroupMeta>>(emptyMap())
+                            }
+                            LaunchedEffect(driveIndex, driveSettings.selectedFolders, downloadsList.size) {
+                                if (driveIndex.isNotEmpty() && downloadsList.isNotEmpty()) {
+                                    libraryMeta = withContext(Dispatchers.Default) {
+                                        val parsed = DriveParser.parse(
+                                            driveIndex,
+                                            driveSettings.selectedFolders,
+                                            graph.overrides.all(),
+                                        )
+                                        val matches = graph.matcher.matchesFor(parsed.groups)
+                                        downloadMetaByFileId(parsed.groups, matches)
+                                    }
+                                }
+                            }
+                            DownloadsScreen(
+                                downloads = downloadsList,
+                                libraryMeta = libraryMeta,
+                                availableBytes = graph.downloads.availableStorageBytes,
+                                onBack = { viewModel.popRoute() },
+                                onPlay = { record ->
+                                    val queue = downloadsList
+                                        .filter { it.state == DownloadState.DONE }
+                                        .map { it.fileId }
+                                    launchDrivePlayer(
+                                        record.fileId,
+                                        record.groupTitle.ifBlank { record.name },
+                                        if (record.season != null && record.episode != null) {
+                                            "S%02dE%02d".format(record.season, record.episode)
+                                        } else "",
+                                        queue.ifEmpty { listOf(record.fileId) },
+                                    )
+                                },
+                                onPlayClub = { club, fileId ->
+                                    val item = club.items.firstOrNull { it.record.fileId == fileId }
+                                    launchDrivePlayer(
+                                        fileId,
+                                        club.title,
+                                        item?.episodeLabel.orEmpty(),
+                                        club.items.map { it.record.fileId },
+                                    )
+                                },
+                                onPause = { graph.downloads.pause(it) },
+                                onPauseAll = { graph.downloads.pauseAll() },
+                                onResume = { graph.downloads.resume(it) },
+                                onRetry = { graph.downloads.retry(it) },
+                                onCancel = { graph.downloads.cancel(it) },
+                                onDelete = { graph.downloads.delete(it) },
+                                onDeleteMany = { graph.downloads.deleteMany(it) },
+                            )
+                        }
+                        currentRoute == AppRoute.Tab(HomeTab.DRIVE) ||
+                            currentRoute is AppRoute.DriveDetail ||
+                            currentRoute == AppRoute.DriveSettings ||
+                            currentRoute == AppRoute.FolderPicker -> {
+                            DriveHostScreen(
+                                currentRoute = currentRoute,
+                                onNavigate = { viewModel.navigate(it) },
+                                onBack = { viewModel.popRoute() },
+                                onReplaceTop = { viewModel.replaceTop(it) },
+                                onPlayDriveFile = { fileId, title, label, queue ->
+                                    launchDrivePlayer(fileId, title, label, queue)
+                                },
+                                onSelectTab = { viewModel.selectTab(it) },
+                                onOpenDownloads = { viewModel.openDownloads() },
+                                showBellBadge = state.hasNewFiles,
+                                onBellClick = {
+                                    showDriveBellSheet = true
+                                    viewModel.markNewFilesSeen()
+                                },
+                                activeDownloadCount = activeDownloadCount,
+                                downloadProgress = downloadProgress,
+                            )
+                        }
+                        else -> HomeScreen(
+                            state = state,
+                            viewModel = viewModel,
+                            onPlayItem = { item, fromStart ->
+                                launchPlayer(
+                                    uri = item.uri,
+                                    title = item.title,
+                                    folder = item.folder,
+                                    fromStart = fromStart,
+                                    isVideo = item.isVideo,
+                                    dataPath = item.dataPath,
+                                )
+                            },
+                            onPlayHistory = { entry, fromStart ->
+                                playHistoryEntry(entry, fromStart)
+                            },
+                            onPlayStream = { rawUrl ->
+                                val uri = Uri.parse(rawUrl)
+                                launchPlayer(
+                                    uri = uri,
+                                    title = uri.lastPathSegment?.ifBlank { "Stream" } ?: "Stream",
+                                    folder = "",
+                                    fromStart = false,
+                                    isVideo = true,
+                                )
+                            },
+                            onOpenFile = {
+                                openFileLauncher.launch(arrayOf("video/*", "audio/*"))
+                            },
+                            onRequestPermission = { requestMediaPermissions() },
+                            onShareItem = { shareMedia(it) },
+                            onDeleteItem = { deleteMedia(it) },
+                            onPlayDriveFile = { fileId, title, label, queue ->
+                                launchDrivePlayer(fileId, title, label, queue)
+                            },
+                            activeDownloadCount = activeDownloadCount,
+                            downloadProgress = downloadProgress,
+                            onOpenDownloads = { viewModel.openDownloads() },
+                        )
+                    }
+                }
+
+                if (showDriveBellSheet) {
+                    NewFilesBottomSheet(
+                        items = state.newFiles,
+                        onPlay = { item ->
+                            showDriveBellSheet = false
+                            launchPlayer(
+                                uri = item.uri,
+                                title = item.title,
+                                folder = item.folder,
+                                fromStart = false,
+                                isVideo = item.isVideo,
+                                dataPath = item.dataPath,
+                            )
                         },
-                        onExit = { viewModel.selectTab(HomeTab.HOME) },
-                        onSelectTab = { viewModel.selectTab(it) },
+                        onDismiss = { showDriveBellSheet = false },
                     )
-                } else HomeScreen(
-                    state = state,
-                    viewModel = viewModel,
-                    onPlayItem = { item, fromStart ->
-                        launchPlayer(
-                            uri = item.uri,
-                            title = item.title,
-                            folder = item.folder,
-                            fromStart = fromStart,
-                            isVideo = item.isVideo,
-                            dataPath = item.dataPath,
-                        )
-                    },
-                    onPlayHistory = { entry, fromStart ->
-                        playHistoryEntry(entry, fromStart)
-                    },
-                    onPlayStream = { rawUrl ->
-                        val uri = Uri.parse(rawUrl)
-                        launchPlayer(
-                            uri = uri,
-                            title = uri.lastPathSegment?.ifBlank { "Stream" } ?: "Stream",
-                            folder = "",
-                            fromStart = false,
-                            isVideo = true,
-                        )
-                    },
-                    onOpenFile = {
-                        openFileLauncher.launch(arrayOf("video/*", "audio/*"))
-                    },
-                    onRequestPermission = { requestMediaPermissions() },
-                    onShareItem = { shareMedia(it) },
-                    onDeleteItem = { deleteMedia(it) },
-                    onPlayDriveFile = { fileId, title, label, queue ->
-                        launchDrivePlayer(fileId, title, label, queue)
-                    },
-                )
+                }
 
                 crashReportDialog?.let { report ->
                     Dialog(onDismissRequest = { crashReportDialog = null }) {
@@ -229,18 +394,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleDriveAuthIntent(intent) }
-    private fun handleDriveAuthIntent(intent: Intent?) {
-        val uri = intent?.data ?: return
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(DownloadService.EXTRA_OPEN_DOWNLOADS, false)) {
+            intent.removeExtra(DownloadService.EXTRA_OPEN_DOWNLOADS)
+            viewModel.openDownloads()
+        }
+        val uri = intent.data ?: return
         if (uri.scheme == "smoothplayer" && uri.host == "auth") {
+            // Consume once so returning from PlayerActivity or rotating never reapplies old tokens.
+            intent.data = null
             lifecycleScope.launch { DriveGraph.get(this@MainActivity).auth.handleCallback(uri) }
         }
     }
+
     override fun onResume() {
         super.onResume()
         if (crashReportDialog == null) {
             crashReportDialog = CrashStore.consumePendingReport(this)
-        handleDriveAuthIntent(intent)
         }
         val granted = hasMediaPermission()
         if (granted && !viewModel.uiState.value.hasPermission) {
@@ -248,18 +425,6 @@ class MainActivity : ComponentActivity() {
             viewModel.registerMediaObserver()
         }
         viewModel.onResume()
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        val state = viewModel.uiState.value
-        when {
-            crashReportDialog != null -> crashReportDialog = null
-            state.searchExpanded -> viewModel.toggleSearchExpanded(false)
-            state.selectedTab == HomeTab.DRIVE -> viewModel.selectTab(HomeTab.HOME)
-            state.folderFilter != null -> viewModel.clearFolderFilter()
-            else -> @Suppress("DEPRECATION") super.onBackPressed()
-        }
     }
 
     private fun neededPermissions(): Array<String> =
@@ -354,6 +519,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun deleteMedia(item: MediaItem) {
+        if (Build.VERSION.SDK_INT >= 30 && item.uri.scheme == "content") {
+            try {
+                pendingDeleteItem = item
+                val pi = MediaStore.createDeleteRequest(contentResolver, listOf(item.uri))
+                deletePermissionLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                return
+            } catch (_: Exception) {
+                pendingDeleteItem = null
+            }
+        }
         try {
             val rows = contentResolver.delete(item.uri, null, null)
             if (rows > 0) {
@@ -370,3 +545,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+

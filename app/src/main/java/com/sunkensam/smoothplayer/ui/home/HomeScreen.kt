@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -88,6 +89,9 @@ fun HomeScreen(
     // player path (local file preferred, so offline).
     onPlayDriveFile: (fileId: String, title: String, episodeLabel: String, queueFileIds: List<String>) -> Unit =
         { _, _, _, _ -> },
+    activeDownloadCount: Int = 0,
+    downloadProgress: Float = 0f,
+    onOpenDownloads: () -> Unit = {},
 ) {
     var actionItem by remember { mutableStateOf<MediaItem?>(null) }
     var actionThumb by remember { mutableStateOf<Bitmap?>(null) }
@@ -116,6 +120,7 @@ fun HomeScreen(
     ) {
         val widthDp = maxWidth
         val heightDp = maxHeight
+        val isWide = widthDp >= 600.dp
         val isTablet = widthDp >= 900.dp
         val columns = when {
             widthDp >= 900.dp -> 4
@@ -126,8 +131,8 @@ fun HomeScreen(
         val statusBarTop = with(LocalDensity.current) {
             WindowInsets.statusBars.getTop(this).toDp()
         }
-        val heroHeight = (heightDp * if (isTablet) 0.56f else 0.48f)
-            .coerceIn(300.dp, 520.dp)
+        val heroHeight = (heightDp * if (isWide) 0.42f else 0.48f)
+            .coerceIn(280.dp, 460.dp)
 
         val historyMap = remember(state.history) {
             state.history.associateBy { it.uri }
@@ -169,7 +174,7 @@ fun HomeScreen(
             }
         }
 
-        // Full scrollable page (Plan 2A: hero scrolls with the grid so nothing clips in landscape!)
+        // Full scrollable page (hero scrolls with the grid so nothing clips in landscape)
         val showHero = state.selectedTab == HomeTab.HOME &&
             state.folderFilter == null &&
             state.searchQuery.isBlank() &&
@@ -180,7 +185,7 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = if (showHero) 0.dp else statusBarTop + 76.dp,
-                bottom = 104.dp,
+                bottom = if (isWide) 36.dp else 104.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -196,6 +201,18 @@ fun HomeScreen(
                         onResume = { onPlayHistory(state.hero.entry, false) },
                         onToggleWatchLater = { viewModel.toggleWatchLater(state.hero.entry.uri) },
                         onPlayUpNext = { next -> onPlayItem(next, false) },
+                    )
+                }
+            }
+
+            // Downloaded Drive titles sit right under Continue Watching,
+            // ABOVE "Your Library", smartly clubbed by series + season.
+            if (state.selectedTab == HomeTab.HOME && state.folderFilter == null) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "downloaded_clubs") {
+                    com.sunkensam.smoothplayer.ui.drive.DownloadsLibrarySection(
+                        sidePad = sidePad,
+                        searchQuery = state.searchQuery,
+                        onPlayDriveFile = onPlayDriveFile,
                     )
                 }
             }
@@ -264,18 +281,6 @@ fun HomeScreen(
                 }
             }
 
-            // Downloaded Drive titles, smartly clubbed by series +
-            // season separately, on the main page (Your Library).
-            if (state.selectedTab == HomeTab.HOME && state.folderFilter == null) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "downloaded_clubs") {
-                    com.sunkensam.smoothplayer.ui.drive.DownloadsLibrarySection(
-                        sidePad = sidePad,
-                        searchQuery = state.searchQuery,
-                        onPlayDriveFile = onPlayDriveFile,
-                    )
-                }
-            }
-
             // Permission / scanning / empty states
             if (!state.hasPermission && state.selectedTab != HomeTab.RECENT) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "no_permission") {
@@ -318,12 +323,15 @@ fun HomeScreen(
                         )
                     }
                 } else {
-                    items(filteredFolders, key = { "folder:${it.key}" }) { folder ->
+                    itemsIndexed(filteredFolders, key = { _, f -> "folder:${f.key}" }) { idx, folder ->
                         FolderCard(
                             folder = folder,
                             viewModel = viewModel,
                             onClick = { viewModel.openFolder(folder.key) },
-                            modifier = Modifier.padding(horizontal = 2.dp),
+                            modifier = Modifier.padding(
+                                start = if (idx % columns == 0) sidePad else 0.dp,
+                                end = if (idx % columns == columns - 1) sidePad else 0.dp,
+                            ),
                         )
                     }
                 }
@@ -340,7 +348,7 @@ fun HomeScreen(
                         )
                     }
                 } else {
-                    items(filteredHistory, key = { "hist:${it.uri}" }) { entry ->
+                    itemsIndexed(filteredHistory, key = { _, h -> "hist:${h.uri}" }) { idx, entry ->
                         val matched = allItems.firstOrNull { it.uriString == entry.uri }
                         HistoryCard(
                             entry = entry,
@@ -351,7 +359,10 @@ fun HomeScreen(
                                 if (matched != null) openActionSheet(matched)
                                 else onPlayHistory(entry, false)
                             },
-                            modifier = Modifier.padding(horizontal = 2.dp),
+                            modifier = Modifier.padding(
+                                start = if (idx % columns == 0) sidePad else 0.dp,
+                                end = if (idx % columns == columns - 1) sidePad else 0.dp,
+                            ),
                         )
                     }
                 }
@@ -377,7 +388,7 @@ fun HomeScreen(
                     val displayed = if (state.selectedTab == HomeTab.HOME && state.folderFilter == null && state.searchQuery.isBlank()) {
                         activeItems.take(columns * 3)
                     } else activeItems
-                    items(displayed, key = { "item:${it.uriString}" }) { item ->
+                    itemsIndexed(displayed, key = { _, it -> "item:${it.uriString}" }) { idx, item ->
                         MediaCard(
                             item = item,
                             history = historyMap[item.uriString],
@@ -386,7 +397,8 @@ fun HomeScreen(
                             onClick = { onPlayItem(item, false) },
                             onMore = { openActionSheet(item) },
                             modifier = Modifier.padding(
-                                start = if (columns == 2) 0.dp else 0.dp,
+                                start = if (idx % columns == 0) sidePad else 0.dp,
+                                end = if (idx % columns == columns - 1) sidePad else 0.dp,
                             ),
                         )
                     }
@@ -394,10 +406,10 @@ fun HomeScreen(
             }
         }
 
-        // Single-row floating header OVER hero artwork (Plan 2A)
+        // Single-row floating header OVER hero artwork
         HomeHeader(
             state = state,
-            isTablet = isTablet,
+            isTablet = isWide,
             sidePad = sidePad,
             hasHeroBehind = showHero,
             onSelectTab = { viewModel.selectTab(it) },
@@ -408,20 +420,25 @@ fun HomeScreen(
                 viewModel.markNewFilesSeen()
             },
             onSettingsClick = { showSettingsSheet = true },
+            activeDownloadCount = activeDownloadCount,
+            downloadProgress = downloadProgress,
+            onOpenDownloads = onOpenDownloads,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth(),
         )
 
-        // Floating bottom navigation pill (synced with top pill tabs)
-        FloatingBottomNav(
-            selected = state.selectedTab,
-            onSelect = { viewModel.selectTab(it) },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
-        )
+        // Floating bottom navigation pill on phones only (hidden on >= 600dp wide screens)
+        if (!isWide) {
+            FloatingBottomNav(
+                selected = state.selectedTab,
+                onSelect = { viewModel.selectTab(it) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
+            )
+        }
     }
 
     // Custom dark bottom sheets (NO AlertDialog / PopupMenu!)
@@ -506,9 +523,11 @@ private fun HomeHeader(
     onSearchChange: (String) -> Unit,
     onBellClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    activeDownloadCount: Int = 0,
+    downloadProgress: Float = 0f,
+    onOpenDownloads: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    // Shared with the Drive Library so both render the same top line.
     SmoothTopBar(
         selectedTab = state.selectedTab,
         isTablet = isTablet,
@@ -523,6 +542,9 @@ private fun HomeHeader(
         onSettingsClick = onSettingsClick,
         modifier = modifier,
         showBellBadge = state.hasNewFiles,
+        activeDownloadCount = activeDownloadCount,
+        downloadProgress = downloadProgress,
+        onDownloadsClick = onOpenDownloads,
     )
 }
 
@@ -537,16 +559,51 @@ private fun HeroBanner(
     onToggleWatchLater: () -> Unit,
     onPlayUpNext: (MediaItem) -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val driveId = remember(hero.entry.uri) {
+        com.sunkensam.smoothplayer.data.drive.DriveHistory.fileId(hero.entry.uri)
+    }
+    var driveBackdropUrl by remember(driveId) { mutableStateOf<String?>(null) }
+    var driveBackdropLocal by remember(driveId) { mutableStateOf<String?>(null) }
     var backdrop by remember(hero.entry.uri, hero.entry.positionMs / 30_000L) { mutableStateOf<Bitmap?>(null) }
     var upNextThumb by remember(hero.upNextItem?.uriString) { mutableStateOf<Bitmap?>(null) }
 
     LaunchedEffect(hero.entry.uri, hero.entry.positionMs / 30_000L) {
-        backdrop = viewModel.loadHeroFrame(
-            uri = Uri.parse(hero.entry.uri),
-            posMs = hero.entry.positionMs,
-            durMs = hero.entry.durationMs,
-            isVideo = hero.matchedItem?.isVideo ?: true,
-        )
+        if (driveId != null) {
+            backdrop = null
+            val graph = com.sunkensam.smoothplayer.data.drive.DriveGraph.get(context)
+            val rec = graph.downloads.downloads.value.firstOrNull { it.fileId == driveId }
+            var localPath = rec?.localBackdropPath ?: rec?.localPosterPath
+            var remotePath = rec?.backdropPath ?: rec?.posterPath
+            if (remotePath.isNullOrBlank()) {
+                val index = graph.library.index.value
+                if (index.isNotEmpty()) {
+                    val info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        val parsed = com.sunkensam.smoothplayer.data.drive.DriveParser.parse(
+                            index,
+                            graph.settingsStore.settings.value.selectedFolders,
+                            graph.overrides.all(),
+                        )
+                        val matches = graph.matcher.matchesFor(parsed.groups)
+                        val meta = com.sunkensam.smoothplayer.data.drive.downloadMetaByFileId(parsed.groups, matches)
+                        meta[driveId]
+                    }
+                    remotePath = info?.backdropPath ?: info?.posterPath
+                }
+            }
+            driveBackdropLocal = localPath
+            driveBackdropUrl = com.sunkensam.smoothplayer.data.drive.TmdbImages.backdropUrl(remotePath)
+                ?: com.sunkensam.smoothplayer.data.drive.TmdbImages.posterUrl(remotePath)
+        } else {
+            driveBackdropLocal = null
+            driveBackdropUrl = null
+            backdrop = viewModel.loadHeroFrame(
+                uri = Uri.parse(hero.entry.uri),
+                posMs = hero.entry.positionMs,
+                durMs = hero.entry.durationMs,
+                isVideo = hero.matchedItem?.isVideo ?: true,
+            )
+        }
     }
     LaunchedEffect(hero.upNextItem?.uriString) {
         val next = hero.upNextItem
@@ -559,11 +616,20 @@ private fun HeroBanner(
             .height(height)
             .clickable(onClick = onResume),
     ) {
-        BitmapOrPlaceholder(
-            bitmap = backdrop,
-            fallbackIcon = SmoothIcons.Video,
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (driveId != null) {
+            com.sunkensam.smoothplayer.ui.drive.TmdbArtwork(
+                url = driveBackdropUrl,
+                localPath = driveBackdropLocal,
+                title = hero.entry.cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            BitmapOrPlaceholder(
+                bitmap = backdrop,
+                fallbackIcon = SmoothIcons.Video,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         // Left gradient for text legibility
         Box(
             modifier = Modifier
@@ -1089,7 +1155,7 @@ private fun FloatingBottomNav(
         Triple(HomeTab.AUDIO, "Audio", SmoothIcons.Audio),
         Triple(HomeTab.FOLDERS, "Folders", SmoothIcons.Folder),
         Triple(HomeTab.RECENT, "Recent", SmoothIcons.History),
-        Triple(HomeTab.DRIVE, "Drive", SmoothIcons.Folder),
+        Triple(HomeTab.DRIVE, "Drive", SmoothIcons.Cloud),
     )
     Row(
         modifier = modifier

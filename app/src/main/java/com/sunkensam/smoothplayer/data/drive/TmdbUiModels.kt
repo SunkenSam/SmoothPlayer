@@ -91,6 +91,8 @@ val DownloadState.label: String
     get() = when (this) {
         DownloadState.QUEUED -> "Queued"
         DownloadState.DOWNLOADING -> "Downloading"
+        DownloadState.VERIFYING -> "Verifying"
+        DownloadState.WAITING -> "Waiting"
         DownloadState.PAUSED -> "Paused"
         DownloadState.DONE -> "Downloaded"
         DownloadState.FAILED -> "Failed"
