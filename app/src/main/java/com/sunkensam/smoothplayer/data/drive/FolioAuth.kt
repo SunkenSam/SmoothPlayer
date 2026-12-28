@@ -32,7 +32,15 @@ class FolioAuth(context: Context, private val secure: SecureStore) {
         else DriveAuthState.SignedOut
 
     fun buildSignInUrl(hint: String? = null): String? {
-        val cid = secure.get(SecureKeys.CLIENT_ID) ?: return null
+        val raw = secure.get(SecureKeys.CLIENT_ID) ?: return null
+        // Sanitise pasted values: extract the bare client ID if a URL/prefix was pasted.
+        val cid = Regex("[A-Za-z0-9._-]+\\.apps\\.googleusercontent\\.com").find(raw)?.value
+            ?: raw.trim().removePrefix("https://").removePrefix("http://").trim('/').trim()
+        if (!cid.endsWith(".apps.googleusercontent.com")) {
+            _state.value = DriveAuthState.Error("Client ID looks wrong — paste only the ID ending .apps.googleusercontent.com, no https://")
+            return null
+        }
+        if (cid != raw) secure.put(SecureKeys.CLIENT_ID, cid)
         val st = UUID.randomUUID().toString(); pendingState = st
         fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
         val sb = StringBuilder("$AUTH_SITE/?o=${enc(ALLOWED_ORIGIN)}&cid=${enc(cid)}&state=${enc(st)}&r=${enc(RETURN_URL)}")
