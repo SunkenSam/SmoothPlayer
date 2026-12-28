@@ -236,6 +236,7 @@ fun HomeScreen(
                         HeroBanner(
                             hero = state.hero,
                             height = heroHeight,
+                            topSafeInset = statusBarTop + 72.dp,
                             sidePad = sidePad,
                             isTablet = isWide,
                             viewModel = viewModel,
@@ -625,6 +626,7 @@ private fun HomeHeader(
 private fun HeroBanner(
     hero: HeroState,
     height: Dp,
+    topSafeInset: Dp = 0.dp,
     sidePad: Dp,
     isTablet: Boolean,
     viewModel: HomeViewModel,
@@ -735,7 +737,7 @@ private fun HeroBanner(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(horizontal = sidePad, vertical = 22.dp)
+                .padding(start = sidePad, end = sidePad, top = topSafeInset + 8.dp, bottom = 22.dp)
                 .widthIn(max = if (isTablet) 540.dp else 360.dp),
         ) {
             Text(

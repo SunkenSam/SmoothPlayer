@@ -47,6 +47,9 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
             val list = found.values.sortedWith(compareBy({ it.ancestorSegments.joinToString("/") }, { it.name.lowercase() }))
             _index.value = list; saveCache(list)
             _scan.value = DriveScanState(DriveScanPhase.DONE, folders.get(), list.size, System.currentTimeMillis())
+        } catch (e: CancellationException) {
+            _scan.value = DriveScanState(DriveScanPhase.IDLE)
+            throw e
         } catch (e: Exception) {
             _scan.value = DriveScanState(DriveScanPhase.ERROR, error = e.message ?: "Drive scan failed")
         } finally { scanning = false }
@@ -66,16 +69,8 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
                 when {
                     item.isFolder -> jobs += async(Dispatchers.IO) {
                         walk(token, item.fileId, segments + item.name, chain + item.fileId, rootId, found, visited, folders, semaphore) }
-                    item.isShortcut -> {
-                        val targetId = item.shortcutTargetId
-                        if (targetId != null && item.shortcutTargetMime == FOLDER_MIME) {
-                            jobs += async(Dispatchers.IO) {
-                                walk(token, targetId, segments + item.name, chain + targetId, rootId, found, visited, folders, semaphore)
-                            }
-                        } else {
-                            found.putIfAbsent(item.fileId, item)
-                        }
-                    }
+                    item.isShortcut -> { // keep marker; resolve target id, skip traversing target folder here so seasons don't split into separate show cards
+                        found.putIfAbsent(item.fileId, item) }
                     else -> found.putIfAbsent(item.fileId, item)
                 }
             }
