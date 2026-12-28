@@ -50,6 +50,31 @@ class FolioAuth(context: Context, private val secure: SecureStore) {
         return sb.toString()
     }
 
+    /** If user pasted raw client secret (GOCSPX-...), seal it via folio-auth like Folio does. */
+    suspend fun ensureSealed(): Boolean = withContext(Dispatchers.IO) {
+        val stored = secure.get(SecureKeys.SEALED_CLIENT)?.trim().orEmpty()
+        if (stored.isBlank() || !stored.startsWith("GOCSPX-")) return@withContext true
+        val raw = secure.get(SecureKeys.CLIENT_ID).orEmpty()
+        val cid = Regex("[A-Za-z0-9._-]+\\.apps\\.googleusercontent\\.com").find(raw)?.value ?: raw.trim()
+        try {
+            val conn = (URL("$AUTH_SITE/api/seal-client").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true; connectTimeout = 15000; readTimeout = 20000
+                setRequestProperty("Content-Type", "application/json") }
+            conn.outputStream.use { it.write(JSONObject().put("clientId", cid).put("clientSecret", stored).toString().toByteArray()) }
+            val code = conn.responseCode
+            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
+            val sealedClient = JSONObject(body).optString("sealedClient")
+            if (code in 200..299 && sealedClient.isNotBlank()) {
+                secure.put(SecureKeys.SEALED_CLIENT, sealedClient); true
+            } else {
+                _state.value = DriveAuthState.Error("Could not seal client secret — check Client ID and secret match")
+                false
+            }
+        } catch (_: Exception) {
+            _state.value = DriveAuthState.Error("Could not seal client secret — network error"); false
+        }
+    }
+
     fun markAwaitingConnectionCode() { _state.value = DriveAuthState.AwaitingConnectionCode }
 
     /** Handle smoothplayer://auth callback URI. Returns true if payload accepted. */

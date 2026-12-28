@@ -79,8 +79,10 @@ fun DriveSettingsSection(onOpenFolderPicker: () -> Unit = {}) {
         onWifiOnlyChange = { graph.settingsStore.setDownloadsWifiOnly(it) },
         onOpenFolderPicker = onOpenFolderPicker,
         onSignIn = {
-            graph.auth.buildSignInUrl()?.let { url ->
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            scope.launch {
+                if (graph.auth.ensureSealed()) graph.auth.buildSignInUrl()?.let { url ->
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }
             }
         },
         onSubmitConnectionCode = { code ->
@@ -421,7 +423,7 @@ private fun CredentialContent(
     )
     Spacer(Modifier.height(3.dp))
     Text(
-        text = "Paste the same Client ID and sealed client from Folio Settings once.",
+        text = "Paste the same Client ID and client secret as Folio once — the secret is sealed automatically.",
         color = SmoothColors.TextSecondary,
         fontSize = 13.sp,
         lineHeight = 18.sp,
@@ -440,7 +442,7 @@ private fun CredentialContent(
     OutlinedTextField(
         value = sealed,
         onValueChange = { sealed = it },
-        placeholder = { Text("Sealed client", color = SmoothColors.TextTertiary) },
+        placeholder = { Text("Client secret (or sealed client)", color = SmoothColors.TextTertiary) },
         singleLine = true,
         shape = RoundedCornerShape(SmoothDimens.CardRadius),
         visualTransformation = PasswordVisualTransformation(),
