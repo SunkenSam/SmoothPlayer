@@ -43,12 +43,6 @@ jobs:
           body: |
             ## Smooth Player ${{ github.ref_name }}
 
-            ### v3.0.1 Fixes
-            - **Drive sign-in restored:** Rolled `FolioAuth` back to the exact working v2.3.2 behavior (before today's changes) so Google Drive connects reliably again.
-            - **Drive library season grouping fixed:** Stopped `DriveLibrary` from traversing folder shortcuts into individual season folders (which caused shows like *Brooklyn Nine-Nine*, *Friends*, and *How I Met Your Mother* to appear once per season in the Drive grid). Downloads remain grouped by series + season.
-            - **Home screen top bar & hero overlap fixed:** Added safe top inset padding and minimum height to `HeroBanner` so `CONTINUE WATCHING` and the title always sit cleanly below the floating top bar on phones and tablets.
-            - **Spurious scan error fixed:** Ignored coroutine cancellation in `DriveLibrary.scan()` so switching tabs or rotating never shows `"The coroutine scope left the composition"`.
-
             ### Install
             Download `SmoothPlayer.apk` below and open it on your phone or tablet (Android 8.0+).
-            Signed with the same key as v3.0.0 so it installs cleanly as an update.
+            Signed with the same key as previous releases, so it installs cleanly as an update.
