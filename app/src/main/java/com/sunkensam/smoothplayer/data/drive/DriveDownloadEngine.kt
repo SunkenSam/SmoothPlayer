@@ -372,9 +372,13 @@ class DriveDownloadEngine(
      * Exact safe stop sequence (deadlock-free):
      * 1) remove from running & mark stopping inside mutex
      * 2) disconnect HTTP socket to wake blocked read(), cancelAndJoin outside mutex
-     * 3) unmark stopping inside mutex and reschedule queue
+     * 3) optionally unmark stopping inside mutex and reschedule queue
      */
-    private suspend fun stopSafely(fileId: String) {
+    private suspend fun stopSafely(
+        fileId: String,
+        reschedule: Boolean = true,
+        keepStopping: Boolean = false,
+    ) {
         val entry = mutex.withLock {
             val e = running.remove(fileId) ?: return
             stoppingIds.add(fileId)
@@ -385,8 +389,8 @@ class DriveDownloadEngine(
             entry.job.cancelAndJoin()
         } catch (_: Throwable) {}
         mutex.withLock {
-            stoppingIds.remove(fileId)
-            scheduleNextLocked()
+            if (!keepStopping) stoppingIds.remove(fileId)
+            if (reschedule) scheduleNextLocked()
         }
     }
 
