@@ -130,8 +130,7 @@ class HistoryStore(context: Context) {
         val existingIdx = current.indexOfFirst { it.uri == uri }
         val existing = if (existingIdx >= 0) current.removeAt(existingIdx) else null
         val effectiveDur = if (durationMs > 0L) durationMs else (existing?.durationMs ?: 0L)
-        val finished = WatchRules.isWatched(positionMs, effectiveDur) ||
-            (effectiveDur > 15_000L && positionMs >= effectiveDur - 15_000L)
+        val finished = WatchRules.isWatched(positionMs, effectiveDur)
         val safePos = if (positionMs > 0L) positionMs else (existing?.positionMs ?: 0L)
         val now = System.currentTimeMillis()
         val updated = HistoryEntry(
@@ -163,8 +162,7 @@ class HistoryStore(context: Context) {
         if (idx < 0) return
         val existing = current.removeAt(idx)
         val effectiveDur = if (durationMs > 0L) durationMs else existing.durationMs
-        val finished = WatchRules.isWatched(positionMs, effectiveDur) ||
-            (effectiveDur > 15_000L && positionMs >= effectiveDur - 15_000L)
+        val finished = WatchRules.isWatched(positionMs, effectiveDur)
         val now = System.currentTimeMillis()
         val updated = existing.copy(
             positionMs = positionMs.coerceAtLeast(0L),
@@ -254,12 +252,15 @@ class HistoryStore(context: Context) {
         val updated = _entries.value.filterNot { it.uri == uri }
         saveEntriesInternal(updated)
         _entries.value = updated
+        watchStateStore?.markDeleted(uri)
     }
 
     @Synchronized
     fun clearHistory() {
+        val previous = _entries.value
         saveEntriesInternal(emptyList())
         _entries.value = emptyList()
+        previous.forEach { watchStateStore?.markDeleted(it.uri) }
     }
 
     @Synchronized
@@ -279,6 +280,7 @@ class HistoryStore(context: Context) {
 
     fun isWatchLater(uri: String): Boolean = _watchLater.value.contains(uri)
 
+    @Synchronized
     fun refreshFromDisk() {
         loadAll()
     }

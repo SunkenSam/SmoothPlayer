@@ -89,7 +89,9 @@ fun DriveSettingsSection(
         onSignIn = {
             scope.launch {
                 if (graph.auth.ensureSealed()) graph.auth.buildSignInUrl()?.let { url ->
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
                 }
             }
         },
@@ -286,7 +288,6 @@ fun DriveSettingsSectionContent(
         val appSettings by app.settingsStore.settings.collectAsStateWithLifecycle()
         val syncGraph = remember(ctx) { DriveGraph.get(ctx) }
         val syncStatus by syncGraph.watchSync.status.collectAsStateWithLifecycle()
-        val syncScope = rememberCoroutineScope()
 
         DriveSectionTitle("Watched sync (beta)")
         SettingsCard {
@@ -332,7 +333,7 @@ fun DriveSettingsSectionContent(
                 DriveSecondaryButton(
                     label = "Sync now",
                     icon = SmoothIcons.Refresh,
-                    onClick = { syncScope.launch { syncGraph.watchSync.syncNow() } },
+                    onClick = { app.appScope.launch { syncGraph.watchSync.syncNow() } },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

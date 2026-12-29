@@ -48,7 +48,6 @@ import com.sunkensam.smoothplayer.ui.player.PlayerUiState
 import com.sunkensam.smoothplayer.ui.player.SwipeSeekPreview
 import com.sunkensam.smoothplayer.ui.theme.SmoothPlayerTheme
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -76,6 +75,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     private var resumedPositionApplied: Boolean = false
     private var appliedRememberedChoices: Boolean = false
     private var sidecarsAttached: Boolean = false
+    private var tracksLoadedForCurrentUri: Boolean = false
+    private var fileLoadedForCurrentUri: Boolean = false
+    private var hasLoadFailed: Boolean = false
     private var isSeekingFromBar: Boolean = false
     private var speedBeforeHold: Double? = null
     private var lastDoubleTapForward: Boolean? = null
@@ -85,13 +87,12 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     private var autoPlayTarget: MediaItem? = null
     private var autoPlaySecondsLeft: Int = 0
     private var lastVolumeBeforeDuck = 100
+    private var isDucked = false
     private var loadStartedAtMs = 0L
+    private var loadJob: kotlinx.coroutines.Job? = null
+    private var loadGeneration = 0
     private var driveFileId: String? = null
-    // Drive file actually loaded into MPV. loadedUri holds the https/file
-    // URL, never "drive:<id>", so comparing it to currentUri always
-    // mismatched and Drive playback restarted from 0 on surface recreation.
     private var loadedDriveFileId: String? = null
-    private var driveLoadJob: Job? = null
     private var driveQueue: List<String> = emptyList()
     private var driveRetried401 = false
     private var playingLocalDriveFile = false
@@ -102,10 +103,26 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     private var consecutiveAutoPlays = 0
     private var userTouchedThisEpisode = false
     private var cancelledPromptForCurrent = false
-    private var lastDrivePromptSecond = -1
+    private var drivePromptDeadlineMs: Long = 0L
     private var drivePromptStarted = false
+    private var lastSessionPlaying: Boolean? = null
+    private var lastSessionSpeed: Double = -1.0
+    private var lastSessionPosSec: Long = -10L
+    private var lastKeepScreenOn: Boolean? = null
 
     private val uiState = MutableStateFlow(PlayerUiState())
+
+    private val noisyReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                if (::mpv.isInitialized && mpv.isReady && !mpv.isPaused()) {
+                    mpv.setPaused(true)
+                    uiState.update { it.copy(paused = true) }
+                }
+            }
+        }
+    }
+    private var noisyReceiverRegistered = false
 
     private val hideRunnable = Runnable {
         if (!uiState.value.locked && !uiState.value.drawerOpen && !isSeekingFromBar) {
@@ -134,26 +151,28 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             handler.postDelayed(this, 1000)
         }
     }
-    private var pollTick = 0
     private val pollRunnable = object : Runnable {
         override fun run() {
-            pollTick++
-            if (pollTick % 4 == 0 && drivePromptStarted && !cancelledPromptForCurrent &&
+            if (drivePromptStarted && !cancelledPromptForCurrent &&
                 !uiState.value.paused && uiState.value.upNextPromptCountdownSec != null
             ) {
-                lastDrivePromptSecond--
-                if (lastDrivePromptSecond <= 0) {
-                    val nextId = driveFileId?.let { resolvedDriveQueue.nextAfter(it)?.fileId }
+                val remMs = drivePromptDeadlineMs - android.os.SystemClock.elapsedRealtime()
+                if (remMs <= 0L) {
+                    val nextId = nextDriveFileId()
                     if (nextId != null) {
                         drivePromptStarted = false
+                        drivePromptDeadlineMs = 0L
                         if (!userTouchedThisEpisode) consecutiveAutoPlays++ else consecutiveAutoPlays = 0
                         userTouchedThisEpisode = false
                         if (consecutiveAutoPlays >= 3) {
                             mpv.setPaused(true)
                             uiState.update {
                                 it.copy(
+                                    paused = true,
                                     showStillWatching = true,
+                                    controlsVisible = true,
                                     upNextPromptTitle = null,
+                                    upNextPromptSubtitle = null,
                                     upNextPromptCountdownSec = null,
                                 )
                             }
@@ -164,7 +183,12 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                 }
             }
             pollMpvState()
-            handler.postDelayed(this, 250)
+            val delayMs = when {
+                !uiState.value.paused -> 250L
+                uiState.value.controlsVisible -> 500L
+                else -> 1000L
+            }
+            handler.postDelayed(this, delayMs)
         }
     }
 
@@ -175,6 +199,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         ioExec.execute {
             val copied = SubtitleMatcher.copySubtitleToCache(this, uri)
             runOnUiThread {
+                if (isFinishing || isDestroyed || !::mpv.isInitialized || !mpv.isReady) return@runOnUiThread
                 if (copied != null) {
                     mpv.addExternalSubtitle(copied.absolutePath)
                     showHud("Subtitle loaded")
@@ -293,10 +318,8 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         super.onNewIntent(intent)
         setIntent(intent)
         cancelAutoPlay()
+        resetPerVideoState()
         parseIntent(intent)
-        resumedPositionApplied = false
-        appliedRememberedChoices = false
-        sidecarsAttached = false
         loadCurrentIfReady(forceReload = true)
     }
 
@@ -445,13 +468,68 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         if (driveId != null) {
             if (!forceReload && loadedDriveFileId == driveId) return
             loadStartedAtMs = System.currentTimeMillis()
-            // Cancel any in-flight Drive load so a slow earlier episode
-            // can't loadMedia after a newer switch.
-            driveLoadJob?.cancel()
-            driveLoadJob = lifecycleScope.launch(Dispatchers.IO) {
+            hasLoadFailed = false
+            fileLoadedForCurrentUri = false
+            loadJob?.cancel()
+            val gen = ++loadGeneration
+            loadJob = lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     val graph = DriveGraph.get(this@PlayerActivity)
-                    // Resolve queue automatically from just fileId so every entry point matches.
+                    val local = graph.downloads.localFileFor(driveId)
+                    if (local != null) {
+                        playingLocalDriveFile = true
+                        currentHeaders = null
+                        val localSubs = graph.downloads.localSubtitlesFor(driveId)
+                        withContext(Dispatchers.Main) {
+                            if (gen != loadGeneration) return@withContext
+                            val res = mpv.loadMedia(Uri.fromFile(java.io.File(local)), null, localSubs, forceReload = true)
+                            if (res.isSuccess) loadedDriveFileId = driveId
+                            if (res.isFailure) {
+                                hasLoadFailed = true
+                                uiState.update {
+                                    it.copy(errorMessage = res.exceptionOrNull()?.message ?: "Failed to open download.", buffering = false)
+                                }
+                            } else uiState.update { it.copy(errorMessage = null) }
+                        }
+                    } else {
+                        playingLocalDriveFile = false
+                        val req = graph.library.streamRequest(driveId)
+                        if (req == null) {
+                            withContext(Dispatchers.Main) {
+                                if (gen != loadGeneration) return@withContext
+                                hasLoadFailed = true
+                                uiState.update { it.copy(errorMessage = "Not signed in to Google Drive.", buffering = false) }
+                            }
+                            return@launch
+                        }
+                        val headerStr = req.headers.entries.joinToString(",") { "${it.key}: ${it.value}" }
+                        currentHeaders = headerStr
+                        withContext(Dispatchers.Main) {
+                            if (gen != loadGeneration) return@withContext
+                            val res = mpv.loadMedia(Uri.parse(req.url), headerStr, emptyList(), forceReload = true)
+                            if (res.isSuccess) loadedDriveFileId = driveId
+                            if (res.isFailure) {
+                                hasLoadFailed = true
+                                uiState.update {
+                                    it.copy(errorMessage = res.exceptionOrNull()?.message ?: "Failed to open Drive stream.", buffering = false)
+                                }
+                            } else uiState.update { it.copy(errorMessage = null) }
+                        }
+                        // Fetch sidecar subtitles in parallel without blocking video start
+                        launch(Dispatchers.IO) {
+                            val sidecarPaths = downloadDriveSidecars(graph, driveId)
+                            if (sidecarPaths.isNotEmpty() && gen == loadGeneration) {
+                                withContext(Dispatchers.Main) {
+                                    if (gen == loadGeneration && mpv.isReady) {
+                                        sidecarPaths.forEach { mpv.addExternalSubtitle(it) }
+                                        refreshTracksAndInfo()
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Resolve Drive queue in background after playback has already started
                     try {
                         val cm = getSystemService(android.net.ConnectivityManager::class.java)
                         val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
@@ -467,8 +545,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                         } else null
                         val groups = parsed?.groups.orEmpty()
                         val dlMap = graph.downloads.downloads.value.associateBy { it.fileId }
+                        val matchMap = if (groups.isNotEmpty()) graph.matcher.matchesFor(groups) else emptyMap()
                         val titleMap = groups.associate { g ->
-                            g.groupKey to (graph.matcher.matchesFor(listOf(g))[g.groupKey]?.title?.takeIf(String::isNotBlank) ?: g.displayTitle)
+                            g.groupKey to (matchMap[g.groupKey]?.title?.takeIf(String::isNotBlank) ?: g.displayTitle)
                         }
                         val resolved = com.sunkensam.smoothplayer.data.drive.EpisodeQueueResolver.resolve(
                             currentFileId = driveId,
@@ -478,6 +557,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                             offlineOnly = !hasNet,
                             titleOverrideByGroupKey = titleMap,
                         )
+                        if (gen != loadGeneration) return@launch
                         if (resolved.items.isNotEmpty()) {
                             resolvedDriveQueue = resolved
                             driveQueue = resolved.fileIds
@@ -492,54 +572,29 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                         }?.groupKey.orEmpty()
                         if (!hasNet && resolved.skippedOfflineCount > 0) {
                             withContext(Dispatchers.Main) {
-                                showHud("Offline: skipped ${resolved.skippedOfflineCount} undownloaded ep(s)", 2500L)
+                                if (gen == loadGeneration) {
+                                    showHud("Offline: skipped ${resolved.skippedOfflineCount} undownloaded ep(s)", 2500L)
+                                }
                             }
                         }
                     } catch (_: Throwable) {}
-
-                    val local = graph.downloads.localFileFor(driveId)
-                    if (local != null) {
-                        playingLocalDriveFile = true
-                        val localSubs = graph.downloads.localSubtitlesFor(driveId)
-                        withContext(Dispatchers.Main) {
-                            if (driveFileId != driveId) return@withContext
-                            val res = mpv.loadMedia(Uri.fromFile(java.io.File(local)), null, localSubs, forceReload = true)
-                            if (res.isSuccess) loadedDriveFileId = driveId
-                            if (res.isFailure) uiState.update {
-                                it.copy(errorMessage = res.exceptionOrNull()?.message ?: "Failed to open download.", buffering = false)
-                            } else uiState.update { it.copy(errorMessage = null) }
-                        }
-                        return@launch
-                    }
-                    playingLocalDriveFile = false
-                    val sidecarPaths = downloadDriveSidecars(graph, driveId)
-                    val req = graph.library.streamRequest(driveId)
-                    if (req == null) {
-                        withContext(Dispatchers.Main) {
-                            uiState.update { it.copy(errorMessage = "Not signed in to Google Drive.", buffering = false) }
-                        }
-                        return@launch
-                    }
-                    val headerStr = req.headers.entries.joinToString(",") { "${it.key}: ${it.value}" }
-                    currentHeaders = headerStr
-                    withContext(Dispatchers.Main) {
-                        if (driveFileId != driveId) return@withContext
-                        val res = mpv.loadMedia(Uri.parse(req.url), headerStr, sidecarPaths, forceReload = true)
-                        if (res.isSuccess) loadedDriveFileId = driveId
-                        if (res.isFailure) uiState.update {
-                            it.copy(errorMessage = res.exceptionOrNull()?.message ?: "Failed to open Drive stream.", buffering = false)
-                        } else uiState.update { it.copy(errorMessage = null) }
-                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (t: Throwable) {
                     withContext(Dispatchers.Main) {
-                        uiState.update { it.copy(errorMessage = "Drive stream failed: ${t.message}", buffering = false) }
+                        if (gen == loadGeneration) {
+                            hasLoadFailed = true
+                            uiState.update { it.copy(errorMessage = "Drive stream failed: ${t.message}", buffering = false) }
+                        }
                     }
                 }
             }
             return
         }
         playingLocalDriveFile = false
+        currentHeaders = null
         val u = currentUri ?: run {
+            hasLoadFailed = true
             uiState.update { it.copy(errorMessage = "No file or stream URL provided.", buffering = false) }
             return
         }
@@ -547,8 +602,11 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             SubtitleMatcher.findSidecarsForPath(currentDataPath ?: u.path)
         } else emptyList()
         loadStartedAtMs = System.currentTimeMillis()
+        hasLoadFailed = false
+        fileLoadedForCurrentUri = false
         val res = mpv.loadMedia(u, currentHeaders, sidecars, forceReload = forceReload)
         if (res.isFailure) {
+            hasLoadFailed = true
             uiState.update {
                 it.copy(
                     errorMessage = res.exceptionOrNull()?.message ?: "Failed to open stream.",
@@ -568,26 +626,32 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         }
         val out = mutableListOf<String>()
         for (sub in subs) {
+            var conn: java.net.HttpURLConnection? = null
             try {
                 val req = graph.library.streamRequest(sub.fileId) ?: continue
                 val dest = java.io.File(cacheDir, "drive-sub-${sub.fileId}-${sub.name.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
                 if (!dest.exists() || dest.length() == 0L) {
-                    val conn = (java.net.URL(req.url).openConnection() as java.net.HttpURLConnection).apply {
+                    conn = (java.net.URL(req.url).openConnection() as java.net.HttpURLConnection).apply {
                         req.headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                        connectTimeout = 15_000; readTimeout = 30_000
+                        setRequestProperty("Accept-Encoding", "identity")
+                        connectTimeout = 10_000; readTimeout = 15_000
                     }
                     if (conn.responseCode in 200..299) {
-                        conn.inputStream.use { input -> dest.outputStream().use { input.copyTo(it) } }
+                        val tmp = java.io.File(dest.parentFile, "${dest.name}.tmp")
+                        conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                        tmp.renameTo(dest)
                     }
-                    conn.disconnect()
                 }
                 if (dest.exists() && dest.length() > 0) out += dest.absolutePath
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            } finally {
+                try { conn?.disconnect() } catch (_: Throwable) {}
+            }
         }
         return out
     }
 
-    /** 401 mid-stream: refresh once, reload same file at saved position. */
+    /** 401/expired stream: refresh once, reload same file at saved position. */
     private fun retryDriveAfter401() {
         val driveId = driveFileId ?: return
         if (driveRetried401) return
@@ -603,41 +667,91 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                     sidecarsAttached = false
                     loadCurrentIfReady(forceReload = true)
                 } else {
+                    hasLoadFailed = true
                     uiState.update { it.copy(buffering = false, errorMessage = "Drive session expired — sign in again from Drive settings.") }
                 }
             }
         }
     }
 
-    private fun switchDriveFile(nextId: String) {
-        savePositionNow()
-        cancelAutoPlay()
-        driveFileId = nextId
-        driveRetried401 = false
-        cancelledPromptForCurrent = false
-        drivePromptStarted = false
-        lastDrivePromptSecond = -1
-        currentUri = Uri.parse("drive:$nextId")
+    private fun nextDriveFileId(): String? {
+        val cur = driveFileId ?: return null
+        return resolvedDriveQueue.nextAfter(cur)?.fileId
+            ?: driveQueue.indexOf(cur).takeIf { it >= 0 && it + 1 < driveQueue.size }?.let { driveQueue[it + 1] }
+    }
+
+    private fun endHoldBoostIfActive() {
+        speedBeforeHold?.let { prev ->
+            val restored = mpv.setSpeed(prev)
+            speedBeforeHold = null
+            uiState.update { it.copy(isHoldBoosting = false, speed = restored) }
+        }
+    }
+
+    private fun resetPerVideoState() {
+        endHoldBoostIfActive()
+        loadJob?.cancel()
+        loadGeneration++
         resumedPositionApplied = false
         appliedRememberedChoices = false
         sidecarsAttached = false
-        val file = DriveGraph.get(this).library.index.value.firstOrNull { it.fileId == nextId }
-        val title = file?.name ?: nextId
-        app.historyStore.recordPlayback("drive:$nextId", title, 0L, file?.durationMs ?: 0L,
-            folder = currentFolder, isExternal = true)
+        tracksLoadedForCurrentUri = false
+        fileLoadedForCurrentUri = false
+        hasLoadFailed = false
+        cancelledPromptForCurrent = false
+        drivePromptStarted = false
+        drivePromptDeadlineMs = 0L
+        userTouchedThisEpisode = false
+        if (::mpv.isInitialized && mpv.isReady) {
+            mpv.setAudioDelay(0.0)
+            mpv.setSubDelay(0.0)
+            mpv.setZoom(1.0)
+            mpv.setAbLoopPointA(null)
+            mpv.setAbLoopPointB(null)
+        }
         uiState.update {
             it.copy(
-                uriString = "drive:$nextId",
-                cleanTitle = MediaFormat.cleanTitle(title),
-                rawFileName = title,
-                errorMessage = null,
-                buffering = true,
+                positionSec = 0.0,
+                durationSec = 0.0,
+                cacheSec = 0.0,
+                audioDelaySec = 0.0,
+                subDelaySec = 0.0,
+                zoom = 1.0,
+                audioTracks = emptyList(),
+                subtitleTracks = emptyList(),
+                chapters = emptyList(),
+                fileInfo = com.sunkensam.smoothplayer.player.FileMediaInfo(),
                 abLoopASec = null,
                 abLoopBSec = null,
                 skipIntroEndSec = null,
                 upNextPromptTitle = null,
                 upNextPromptSubtitle = null,
                 upNextPromptCountdownSec = null,
+                showStillWatching = false,
+                errorMessage = null,
+                buffering = true,
+            )
+        }
+    }
+
+    private fun switchDriveFile(nextId: String) {
+        savePositionNow()
+        cancelAutoPlay()
+        resetPerVideoState()
+        driveFileId = nextId
+        driveRetried401 = false
+        currentUri = Uri.parse("drive:$nextId")
+        val file = DriveGraph.get(this).library.index.value.firstOrNull { it.fileId == nextId }
+        val title = file?.name ?: nextId
+        app.appScope.launch {
+            app.historyStore.recordPlayback("drive:$nextId", title, 0L, file?.durationMs ?: 0L,
+                folder = currentDriveGroupKey.ifBlank { currentFolder }, isExternal = true)
+        }
+        uiState.update {
+            it.copy(
+                uriString = "drive:$nextId",
+                cleanTitle = MediaFormat.cleanTitle(title),
+                rawFileName = title,
             )
         }
         loadCurrentIfReady(forceReload = true)
@@ -646,30 +760,29 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     private fun switchToMediaItem(item: MediaItem) {
         savePositionNow()
         cancelAutoPlay()
-        // Leaving Drive: stale drive state must not reload the old file.
-        driveLoadJob?.cancel()
+        resetPerVideoState()
         driveFileId = null
         loadedDriveFileId = null
         driveQueue = emptyList()
+        resolvedDriveQueue = com.sunkensam.smoothplayer.data.drive.ResolvedQueue(emptyList())
         currentDriveGroupKey = ""
-        cancelledPromptForCurrent = false
-        drivePromptStarted = false
+        currentHeaders = null
+        playingLocalDriveFile = false
         currentUri = item.uri
         currentFolder = item.folder
         currentDataPath = item.dataPath
         isVideo = item.isVideo
         forceStartFromBeginning = false
-        resumedPositionApplied = false
-        appliedRememberedChoices = false
-        sidecarsAttached = false
-        app.historyStore.recordPlayback(
-            uri = item.uriString,
-            title = item.title,
-            positionMs = 0L,
-            durationMs = item.durationMs,
-            folder = item.folder,
-            isExternal = false,
-        )
+        app.appScope.launch {
+            app.historyStore.recordPlayback(
+                uri = item.uriString,
+                title = item.title,
+                positionMs = 0L,
+                durationMs = item.durationMs,
+                folder = item.folder,
+                isExternal = false,
+            )
+        }
         uiState.update {
             it.copy(
                 uriString = item.uriString,
@@ -677,12 +790,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                 rawFileName = item.title,
                 isVideo = item.isVideo,
                 drawerYear = item.year,
-                positionSec = 0.0,
                 durationSec = item.durationMs / 1000.0,
-                errorMessage = null,
-                buffering = true,
-                abLoopASec = null,
-                abLoopBSec = null,
                 drawerPage = if (it.drawerPage == DrawerPage.UP_NEXT) DrawerPage.MAIN else it.drawerPage,
             )
         }
@@ -696,10 +804,21 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         val dur = mpv.getDurationSec()
         val cache = mpv.getCacheTimeSec()
         val paused = mpv.isPaused()
-        val buffering = mpv.isBuffering() || (dur <= 0.0 && uiState.value.errorMessage == null && System.currentTimeMillis() - loadStartedAtMs < 15_000L)
+        val buffering = mpv.isBuffering() || (!fileLoadedForCurrentUri && dur <= 0.0 && !hasLoadFailed)
+
+        val shouldKeepOn = !paused && isVideo
+        if (lastKeepScreenOn != shouldKeepOn) {
+            lastKeepScreenOn = shouldKeepOn
+            if (shouldKeepOn) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
 
         // Apply resume + sidecars + remembered choices once duration is known
         if (dur > 0.0) {
+            fileLoadedForCurrentUri = true
             if (!sidecarsAttached) {
                 sidecarsAttached = true
                 mpv.attachPendingSidecars()
@@ -716,6 +835,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                     }
                 }
                 refreshTracksAndInfo()
+                tracksLoadedForCurrentUri = true
             }
             if (!appliedRememberedChoices) {
                 appliedRememberedChoices = true
@@ -765,25 +885,44 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         var promptTitle: String? = null
         var promptSub: String? = null
         var promptCd: Int? = null
-        if (nextDrive != null && !cancelledPromptForCurrent && (inCredits || inLast20) && !paused) {
+        if (!(inCredits || inLast20)) {
+            drivePromptStarted = false
+            drivePromptDeadlineMs = 0L
+        } else if (nextDrive != null && !cancelledPromptForCurrent && !paused) {
             promptTitle = nextDrive.title
             promptSub = nextDrive.episodeLabel
             if (app.settingsStore.settings.value.autoPlayNext) {
+                val nowElapsed = android.os.SystemClock.elapsedRealtime()
                 if (!drivePromptStarted) {
                     drivePromptStarted = true
-                    lastDrivePromptSecond = 10
+                    drivePromptDeadlineMs = nowElapsed + 10_000L
                 }
-                promptCd = lastDrivePromptSecond.coerceAtLeast(0)
+                promptCd = ((drivePromptDeadlineMs - nowElapsed + 999L) / 1000L).toInt().coerceIn(0, 10)
             }
         }
 
-        val stateSnapshot = uiState.value
-        if (!isSeekingFromBar && stateSnapshot.swipeSeekPreview == null) {
+        val cur = uiState.value
+        val showPos = !isSeekingFromBar && cur.swipeSeekPreview == null
+        val newPos = if (showPos) pos else cur.positionSec
+        val newDur = if (showPos) dur else cur.durationSec
+        val newCache = if (showPos) cache else cur.cacheSec
+        val changed = kotlin.math.abs(newPos - cur.positionSec) >= 0.2 ||
+            kotlin.math.abs(newDur - cur.durationSec) >= 0.2 ||
+            kotlin.math.abs(newCache - cur.cacheSec) >= 0.5 ||
+            paused != cur.paused ||
+            buffering != cur.buffering ||
+            sleepRem != cur.sleepTimerRemainingSec ||
+            introEnd != cur.skipIntroEndSec ||
+            promptTitle != cur.upNextPromptTitle ||
+            promptSub != cur.upNextPromptSubtitle ||
+            promptCd != cur.upNextPromptCountdownSec
+
+        if (changed) {
             uiState.update {
                 it.copy(
-                    positionSec = pos,
-                    durationSec = dur,
-                    cacheSec = cache,
+                    positionSec = newPos,
+                    durationSec = newDur,
+                    cacheSec = newCache,
                     paused = paused,
                     buffering = buffering,
                     sleepTimerRemainingSec = sleepRem,
@@ -793,19 +932,22 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                     upNextPromptCountdownSec = promptCd,
                 )
             }
-        } else {
-            uiState.update {
-                it.copy(
-                    paused = paused,
-                    buffering = buffering,
-                    sleepTimerRemainingSec = sleepRem,
-                    skipIntroEndSec = introEnd,
-                )
-            }
         }
 
-        audioHelper.updatePlaybackState(!paused, (pos * 1000).toLong(), uiState.value.speed)
-        if (dur > 0.0 && uiState.value.fileInfo.videoCodec.isBlank()) {
+        val posWhole = pos.toLong()
+        val playing = !paused
+        val spd = uiState.value.speed
+        if (lastSessionPlaying != playing ||
+            kotlin.math.abs(lastSessionSpeed - spd) > 0.01 ||
+            kotlin.math.abs(posWhole - lastSessionPosSec) >= 2L
+        ) {
+            lastSessionPlaying = playing
+            lastSessionSpeed = spd
+            lastSessionPosSec = posWhole
+            audioHelper.updatePlaybackState(playing, (pos * 1000).toLong(), spd)
+        }
+        if (dur > 0.0 && !tracksLoadedForCurrentUri) {
+            tracksLoadedForCurrentUri = true
             refreshTracksAndInfo()
         }
     }
@@ -827,7 +969,8 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
 
     private fun applyRememberedChoicesIfAny() {
         val uriStr = currentUri?.toString().orEmpty()
-        val choice = app.historyStore.getRememberedChoice(uriStr, currentFolder)
+        val folderKey = currentDriveGroupKey.ifBlank { currentFolder }
+        val choice = app.historyStore.getRememberedChoice(uriStr, folderKey)
         choice.speed?.let { spd ->
             val actual = mpv.setSpeed(spd)
             uiState.update { it.copy(speed = actual) }
@@ -853,13 +996,18 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
 
     private fun persistChoice(speed: Double? = null, audioTrackId: Int? = null, subTrackId: Int? = null, subDisabled: Boolean? = null) {
         val uriStr = currentUri?.toString().orEmpty()
-        when (uiState.value.rememberScope) {
-            RememberScope.OFF -> Unit
-            RememberScope.VIDEO -> app.historyStore.saveChoiceForVideo(uriStr, speed, audioTrackId, subTrackId, subDisabled)
-            RememberScope.FOLDER -> {
-                app.historyStore.saveChoiceForVideo(uriStr, speed, audioTrackId, subTrackId, subDisabled)
-                if (currentFolder.isNotBlank()) {
-                    app.historyStore.saveChoiceForFolder(currentFolder, speed, audioTrackId, subTrackId, subDisabled)
+        val folderKey = currentDriveGroupKey.ifBlank { currentFolder }
+        val scope = uiState.value.rememberScope
+        if (scope == RememberScope.OFF) return
+        app.appScope.launch {
+            when (scope) {
+                RememberScope.OFF -> Unit
+                RememberScope.VIDEO -> app.historyStore.saveChoiceForVideo(uriStr, speed, audioTrackId, subTrackId, subDisabled)
+                RememberScope.FOLDER -> {
+                    app.historyStore.saveChoiceForVideo(uriStr, speed, audioTrackId, subTrackId, subDisabled)
+                    if (folderKey.isNotBlank()) {
+                        app.historyStore.saveChoiceForFolder(folderKey, speed, audioTrackId, subTrackId, subDisabled)
+                    }
                 }
             }
         }
@@ -906,6 +1054,17 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         }
     }
 
+    override fun onMpvFileLoaded() {
+        runOnUiThread {
+            fileLoadedForCurrentUri = true
+            hasLoadFailed = false
+            driveRetried401 = false
+            tracksLoadedForCurrentUri = false
+            uiState.update { it.copy(buffering = false, errorMessage = null) }
+            pollMpvState()
+        }
+    }
+
     override fun onMpvEndFile(eofReached: Boolean) {
         runOnUiThread {
             if (eofReached) {
@@ -915,10 +1074,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                     return@runOnUiThread
                 }
                 val driveCur = driveFileId
-                val driveNext = driveCur?.let { cur ->
-                    val idx = driveQueue.indexOf(cur)
-                    if (idx >= 0 && idx + 1 < driveQueue.size) driveQueue[idx + 1] else null
-                }
+                val driveNext = nextDriveFileId()
                 if (driveCur != null) {
                     triggerSmartDownloadsAfterWatched(driveCur)
                 }
@@ -942,11 +1098,10 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                     showHud("Playback finished")
                     uiState.update { it.copy(controlsVisible = true) }
                 }
-            } else if (driveFileId != null && !playingLocalDriveFile && !driveRetried401 &&
-                System.currentTimeMillis() - loadStartedAtMs > 800L && uiState.value.durationSec <= 0.0) {
+            } else if (driveFileId != null && !playingLocalDriveFile && !driveRetried401) {
                 retryDriveAfter401()
-            } else if (System.currentTimeMillis() - loadStartedAtMs > 800L && uiState.value.durationSec <= 0.0) {
-                // P5: Surface real load error
+            } else if (!fileLoadedForCurrentUri && uiState.value.durationSec <= 0.0) {
+                hasLoadFailed = true
                 uiState.update {
                     it.copy(
                         buffering = false,
@@ -965,20 +1120,23 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     }
 
     private fun playNextInFolderIfAny() {
-        val cur = driveFileId
-        if (cur != null) {
-            val idx = driveQueue.indexOf(cur)
-            if (idx >= 0 && idx + 1 < driveQueue.size) switchDriveFile(driveQueue[idx + 1])
+        val driveNext = nextDriveFileId()
+        if (driveNext != null) {
+            userTouchedThisEpisode = true
+            switchDriveFile(driveNext)
             return
         }
         findNextInQueue()?.let { switchToMediaItem(it) }
     }
 
     private fun playPreviousInFolderIfAny() {
-        val curDrive = driveFileId
-        if (curDrive != null) {
-            val idx = driveQueue.indexOf(curDrive)
-            if (idx > 0) switchDriveFile(driveQueue[idx - 1])
+        val drivePrev = driveFileId?.let { cur ->
+            resolvedDriveQueue.previousBefore(cur)?.fileId
+                ?: driveQueue.indexOf(cur).takeIf { it > 0 }?.let { driveQueue[it - 1] }
+        }
+        if (drivePrev != null) {
+            userTouchedThisEpisode = true
+            switchDriveFile(drivePrev)
             return
         }
         val list = uiState.value.upNextItems
@@ -1008,6 +1166,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     }
 
     private fun seekBy(deltaSec: Double) {
+        userTouchedThisEpisode = true
         mpv.seekRelative(deltaSec)
         val sign = if (deltaSec >= 0) "+" else ""
         showHud("$sign${deltaSec.toInt()}s")
@@ -1016,11 +1175,13 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
 
     private fun savePositionNow() {
         if (!::mpv.isInitialized || !mpv.isReady) return
-        val u = currentUri ?: return
-        val posSec = mpv.getPositionSec()
-        val durSec = mpv.getDurationSec()
-        if (posSec > 0.0 || durSec > 0.0) {
-            app.historyStore.savePosition(u.toString(), (posSec * 1000).toLong(), (durSec * 1000).toLong())
+        val u = currentUri?.toString() ?: return
+        val posMs = (mpv.getPositionSec() * 1000).toLong()
+        val durMs = (mpv.getDurationSec() * 1000).toLong()
+        if (posMs > 0L || durMs > 0L) {
+            app.appScope.launch {
+                app.historyStore.savePosition(u, posMs, durMs)
+            }
         }
     }
 
@@ -1095,12 +1256,14 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         override fun onBack() = finish()
 
         override fun onToggleControls() {
+            userTouchedThisEpisode = true
             val next = !uiState.value.controlsVisible
             uiState.update { it.copy(controlsVisible = next) }
             if (next) scheduleHide() else handler.removeCallbacks(hideRunnable)
         }
 
         override fun onTogglePause() {
+            userTouchedThisEpisode = true
             val paused = mpv.togglePause()
             uiState.update { it.copy(paused = paused) }
             scheduleHide()
@@ -1109,6 +1272,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         override fun onSeekBy(deltaSec: Double) = seekBy(deltaSec)
 
         override fun onSeekBarChange(fraction: Float) {
+            userTouchedThisEpisode = true
             isSeekingFromBar = true
             handler.removeCallbacks(hideRunnable)
             val dur = uiState.value.durationSec
@@ -1119,13 +1283,16 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
 
         override fun onSeekBarFinished() {
             isSeekingFromBar = false
-            mpv.seekExact(uiState.value.positionSec)
+            if (uiState.value.durationSec > 0.0) {
+                mpv.seekExact(uiState.value.positionSec)
+            }
             scheduleHide()
         }
 
         override fun onSwipeSeekStart(): Double = mpv.getPositionSec()
 
         override fun onSwipeSeekUpdate(targetSec: Double, deltaSec: Double) {
+            userTouchedThisEpisode = true
             handler.removeCallbacks(hideRunnable)
             uiState.update { it.copy(swipeSeekPreview = SwipeSeekPreview(targetSec, deltaSec)) }
         }
@@ -1141,6 +1308,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         }
 
         override fun onDoubleTapSeek(isForward: Boolean) {
+            userTouchedThisEpisode = true
             val skip = uiState.value.skipSeconds
             if (lastDoubleTapForward == isForward) {
                 doubleTapAccum += skip
@@ -1158,6 +1326,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         }
 
         override fun onHoldBoostStart() {
+            userTouchedThisEpisode = true
             if (speedBeforeHold == null) {
                 speedBeforeHold = uiState.value.speed
                 val boost = uiState.value.holdSpeed
@@ -1167,11 +1336,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         }
 
         override fun onHoldBoostEnd() {
-            speedBeforeHold?.let { prev ->
-                val restored = mpv.setSpeed(prev)
-                speedBeforeHold = null
-                uiState.update { it.copy(isHoldBoosting = false, speed = restored) }
-            }
+            endHoldBoostIfActive()
         }
 
         override fun onGetBrightness(): Float {
@@ -1204,14 +1369,19 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         }
 
         override fun onSetSpeed(speed: Double) {
-            val actual = mpv.setSpeed(speed)
-            uiState.update { it.copy(speed = actual) }
+            userTouchedThisEpisode = true
+            speedBeforeHold = null
+            val rounded = (speed.coerceIn(0.25, 4.0) * 100.0).roundToInt() / 100.0
+            if (kotlin.math.abs(rounded - uiState.value.speed) < 0.001 && !uiState.value.isHoldBoosting) return
+            val actual = mpv.setSpeed(rounded)
+            uiState.update { it.copy(speed = actual, isHoldBoosting = false) }
             persistChoice(speed = actual)
             showHud(MediaFormat.formatSpeed(actual))
             scheduleHide()
         }
 
         override fun onToggleLock() {
+            endHoldBoostIfActive()
             val next = !uiState.value.locked
             uiState.update {
                 it.copy(
@@ -1224,7 +1394,10 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             if (!next) scheduleHide()
         }
 
-        override fun onEnterPip() = enterPipNow()
+        override fun onEnterPip() {
+            endHoldBoostIfActive()
+            enterPipNow()
+        }
         override fun onToggleOrientation() = toggleOrientation()
 
         override fun onCycleAspect() {
@@ -1237,60 +1410,72 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         }
 
         override fun onOpenDrawerPage(page: DrawerPage) {
+            userTouchedThisEpisode = true
+            endHoldBoostIfActive()
             refreshTracksAndInfo()
             handler.removeCallbacks(hideRunnable)
             uiState.update { it.copy(drawerOpen = true, drawerPage = page) }
         }
 
         override fun onPlayNextNow() {
-            val target = autoPlayTarget
-            if (target != null) {
-                cancelAutoPlay()
-                switchToMediaItem(target)
+            userTouchedThisEpisode = true
+            val driveNext = nextDriveFileId()
+            if (driveFileId != null && driveNext != null) {
+                drivePromptStarted = false
+                drivePromptDeadlineMs = 0L
+                cancelledPromptForCurrent = false
+                consecutiveAutoPlays = 0
+                switchDriveFile(driveNext)
                 return
             }
-            // Drive up-next prompt (no local autoPlayTarget).
-            val nextId = driveFileId?.let { resolvedDriveQueue.nextAfter(it)?.fileId }
-            if (nextId != null) switchDriveFile(nextId)
+            val target = autoPlayTarget ?: return
+            cancelAutoPlay()
+            switchToMediaItem(target)
         }
 
         override fun onCancelAutoPlay() {
-            cancelAutoPlay()
-            cancelledPromptForCurrent = true
-            drivePromptStarted = false
-            uiState.update {
-                it.copy(upNextPromptTitle = null, upNextPromptCountdownSec = null)
+            userTouchedThisEpisode = true
+            if (driveFileId != null) {
+                cancelledPromptForCurrent = true
+                drivePromptStarted = false
+                drivePromptDeadlineMs = 0L
+                uiState.update {
+                    it.copy(
+                        upNextPromptTitle = null,
+                        upNextPromptSubtitle = null,
+                        upNextPromptCountdownSec = null,
+                    )
+                }
             }
+            cancelAutoPlay()
         }
 
         override fun onSkipIntro() {
             val end = uiState.value.skipIntroEndSec ?: return
-            if (::mpv.isInitialized) mpv.seekExact(end)
-            uiState.update { it.copy(skipIntroEndSec = null) }
-            showHud("Intro skipped")
-            scheduleHide()
+            userTouchedThisEpisode = true
+            mpv.seekExact(end)
+            uiState.update { it.copy(skipIntroEndSec = null, positionSec = end) }
+            showHud("Skipped intro")
         }
 
         override fun onContinueWatching() {
             consecutiveAutoPlays = 0
             userTouchedThisEpisode = true
             uiState.update { it.copy(showStillWatching = false) }
-            if (::mpv.isInitialized) mpv.setPaused(false)
-            // If the prompt paused before advancing, play the next episode.
-            val nextId = driveFileId?.let { resolvedDriveQueue.nextAfter(it)?.fileId }
-            if (nextId != null && uiState.value.upNextPromptTitle == null &&
-                uiState.value.positionSec > 0.0 &&
-                uiState.value.durationSec > 0.0 &&
-                uiState.value.positionSec >= uiState.value.durationSec - 25.0
-            ) {
-                switchDriveFile(nextId)
+            val driveNext = nextDriveFileId()
+            if (driveFileId != null && driveNext != null && mpv.isEofReached()) {
+                switchDriveFile(driveNext)
+            } else {
+                mpv.setPaused(false)
+                uiState.update { it.copy(paused = false) }
             }
         }
 
         override fun onStopWatching() {
-            savePositionNow()
+            uiState.update { it.copy(showStillWatching = false) }
             finish()
         }
+
         override fun onDismissError() = uiState.update { it.copy(errorMessage = null) }
     }
 
@@ -1486,26 +1671,48 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         override fun onTakeScreenshot() {
             val file = mpv.takeScreenshot()
             if (file != null) {
-                showHud("Screenshot saved")
-                try {
-                    val uri = FileProvider.getUriForFile(this@PlayerActivity, "${packageName}.fileprovider", file)
-                    startActivity(
-                        Intent.createChooser(
-                            Intent(Intent.ACTION_SEND).apply {
-                                type = "image/png"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            },
-                            "Share screenshot",
-                        ),
-                    )
-                } catch (_: Exception) {}
+                lifecycleScope.launch(Dispatchers.IO) {
+                    var ready = false
+                    var lastSize = -1L
+                    repeat(20) {
+                        if (file.exists() && file.length() > 0L) {
+                            val sz = file.length()
+                            if (sz == lastSize) {
+                                ready = true
+                                return@repeat
+                            }
+                            lastSize = sz
+                        }
+                        kotlinx.coroutines.delay(100L)
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (!ready && !(file.exists() && file.length() > 0L)) {
+                            toast("Screenshot failed")
+                            return@withContext
+                        }
+                        showHud("Screenshot saved")
+                        try {
+                            val uri = FileProvider.getUriForFile(this@PlayerActivity, "${packageName}.fileprovider", file)
+                            startActivity(
+                                Intent.createChooser(
+                                    Intent(Intent.ACTION_SEND).apply {
+                                        type = "image/png"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    },
+                                    "Share screenshot",
+                                ),
+                            )
+                        } catch (_: Exception) {}
+                    }
+                }
             } else {
                 toast("Screenshot failed")
             }
         }
 
         override fun onFooterSeek(fraction: Float) {
+            userTouchedThisEpisode = true
             isSeekingFromBar = true
             val dur = uiState.value.durationSec
             if (dur > 0.0) uiState.update { it.copy(positionSec = dur * fraction) }
@@ -1513,7 +1720,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
 
         override fun onFooterSeekFinished() {
             isSeekingFromBar = false
-            mpv.seekExact(uiState.value.positionSec)
+            if (uiState.value.durationSec > 0.0) {
+                mpv.seekExact(uiState.value.positionSec)
+            }
         }
 
         override suspend fun loadThumb(item: MediaItem): Bitmap? = app.thumbnailCache.getCardThumb(item)
@@ -1522,13 +1731,16 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     override fun onPause() {
         super.onPause()
         try {
+            endHoldBoostIfActive()
             savePositionNow()
             if (::mpv.isInitialized && mpv.isReady) {
                 val keepAudioAlive = !isVideo && app.settingsStore.settings.value.backgroundAudio && !mpv.isPaused()
                 if (keepAudioAlive) {
                     PlaybackService.update(this, uiState.value.cleanTitle, "Audio playing", true)
                 } else if (!isInPictureInPictureMode) {
+                    handler.removeCallbacks(pollRunnable)
                     mpv.setPaused(true)
+                    if (::audioHelper.isInitialized) audioHelper.abandonAudioFocus()
                     uiState.update { it.copy(paused = true) }
                 }
             }
@@ -1539,6 +1751,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         super.onResume()
         PlaybackService.stop(this)
         hideSystemUi()
+        if (::audioHelper.isInitialized) audioHelper.requestAudioFocus()
+        handler.removeCallbacks(pollRunnable)
+        handler.post(pollRunnable)
     }
 
     private fun triggerSmartDownloadsAfterWatched(watchedFileId: String) {
@@ -1586,9 +1801,14 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             savePositionNow()
             if (driveFileId != null && app.settingsStore.settings.value.driveSyncEnabled) {
                 val sync = DriveGraph.get(this).watchSync
-                kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) { sync.syncNow() }
+                app.appScope.launch { sync.syncNow() }
             }
         } catch (_: Throwable) {}
+        if (noisyReceiverRegistered) {
+            try { unregisterReceiver(noisyReceiver) } catch (_: Throwable) {}
+            noisyReceiverRegistered = false
+        }
+        loadJob?.cancel()
         handler.removeCallbacksAndMessages(null)
         PlaybackService.stop(this)
         try {

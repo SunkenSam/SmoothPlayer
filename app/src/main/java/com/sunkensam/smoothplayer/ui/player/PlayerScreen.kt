@@ -110,6 +110,8 @@ fun PlayerScreen(
             var lastPreviewMs = 0L
             var mode = 0 // 0 none, 1 brightness, 2 volume, 3 horizontal seek
             var edgeBlocked = false
+            var holdBoosting = false
+            var pinchedThisGesture = false
             var viewWidth = 1f
             var viewHeight = 1f
             var latestState: PlayerUiState = state
@@ -126,7 +128,7 @@ fun PlayerScreen(
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScale(detector: ScaleGestureDetector): Boolean {
                     val s = gestureState.latestState
-                    if (s.locked || s.drawerOpen || s.isHoldBoosting) return false
+                    if (s.locked || s.drawerOpen || s.isHoldBoosting || gestureState.holdBoosting) return false
                     callbacks.onScaleZoom(detector.scaleFactor)
                     return true
                 }
@@ -154,7 +156,8 @@ fun PlayerScreen(
 
                 override fun onLongPress(e: MotionEvent) {
                     val s = gestureState.latestState
-                    if (s.locked || s.drawerOpen || gestureState.mode != 0) return
+                    if (s.locked || s.drawerOpen || gestureState.mode != 0 || gestureState.pinchedThisGesture) return
+                    gestureState.holdBoosting = true
                     callbacks.onHoldBoostStart()
                 }
             },
@@ -185,17 +188,20 @@ fun PlayerScreen(
                 .fillMaxSize()
                 .pointerInteropFilter { event ->
                     val s = gestureState.latestState
-                    if (s.drawerOpen) return@pointerInteropFilter false
+                    if (s.drawerOpen) {
+                        if (gestureState.holdBoosting || s.isHoldBoosting) {
+                            gestureState.holdBoosting = false
+                            callbacks.onHoldBoostEnd()
+                        }
+                        return@pointerInteropFilter false
+                    }
 
                     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                         gestureState.downX = event.x
                         gestureState.downY = event.y
                         gestureState.mode = 0
+                        gestureState.pinchedThisGesture = false
                         gestureState.edgeBlocked = event.x < edgeGuardPx || event.x > gestureState.viewWidth - edgeGuardPx
-                        gestureState.startBrightness = callbacks.onGetBrightness()
-                        gestureState.startVolume = callbacks.onGetVolume()
-                        gestureState.swipeStartSec = callbacks.onSwipeSeekStart()
-                        gestureState.lastPreviewTarget = gestureState.swipeStartSec
                         gestureState.lastPreviewMs = 0L
                     }
 
@@ -204,24 +210,38 @@ fun PlayerScreen(
 
                     when (event.actionMasked) {
                         MotionEvent.ACTION_POINTER_DOWN -> {
-                            // Two+ fingers down disables swipe-to-seek cleanly
+                            gestureState.pinchedThisGesture = true
+                            // Two+ fingers down disables swipe-to-seek and hold-boost cleanly
                             if (gestureState.mode == 3) {
                                 callbacks.onSwipeSeekEnd(gestureState.swipeStartSec)
+                            }
+                            if (gestureState.holdBoosting || s.isHoldBoosting) {
+                                gestureState.holdBoosting = false
+                                callbacks.onHoldBoostEnd()
                             }
                             gestureState.mode = 0
                         }
                         MotionEvent.ACTION_MOVE -> {
-                            val disabled = s.locked || s.isHoldBoosting || s.drawerOpen || event.pointerCount > 1
+                            val disabled = s.locked || s.isHoldBoosting || gestureState.holdBoosting ||
+                                s.drawerOpen || gestureState.pinchedThisGesture || event.pointerCount > 1
                             if (!disabled && !gestureState.edgeBlocked) {
                                 val dx = event.x - gestureState.downX
                                 val dy = event.y - gestureState.downY
                                 if (gestureState.mode == 0) {
                                     when {
                                         abs(dx) > touchSlopPx && abs(dx) > abs(dy) * 1.25f -> {
+                                            gestureState.swipeStartSec = callbacks.onSwipeSeekStart()
+                                            gestureState.lastPreviewTarget = gestureState.swipeStartSec
                                             gestureState.mode = 3 // horizontal swipe-to-seek lock
                                         }
                                         abs(dy) > touchSlopPx && abs(dy) > abs(dx) * 1.35f -> {
-                                            gestureState.mode = if (gestureState.downX < gestureState.viewWidth / 2f) 1 else 2
+                                            if (gestureState.downX < gestureState.viewWidth / 2f) {
+                                                gestureState.startBrightness = callbacks.onGetBrightness()
+                                                gestureState.mode = 1
+                                            } else {
+                                                gestureState.startVolume = callbacks.onGetVolume()
+                                                gestureState.mode = 2
+                                            }
                                         }
                                     }
                                 }
@@ -240,10 +260,13 @@ fun PlayerScreen(
                                         val delta = target - gestureState.swipeStartSec
                                         gestureState.lastPreviewTarget = target
                                         callbacks.onSwipeSeekUpdate(target, delta)
-                                        val now = SystemClock.uptimeMillis()
-                                        if (now - gestureState.lastPreviewMs >= 220L) {
-                                            gestureState.lastPreviewMs = now
-                                            callbacks.onSwipeSeekPreviewCommit(target)
+                                        val isRemote = s.uriString.startsWith("http://") || s.uriString.startsWith("https://")
+                                        if (!isRemote) {
+                                            val now = SystemClock.uptimeMillis()
+                                            if (now - gestureState.lastPreviewMs >= 260L) {
+                                                gestureState.lastPreviewMs = now
+                                                callbacks.onSwipeSeekPreviewCommit(target)
+                                            }
                                         }
                                     }
                                 }
@@ -253,10 +276,12 @@ fun PlayerScreen(
                             if (gestureState.mode == 3) {
                                 callbacks.onSwipeSeekEnd(gestureState.lastPreviewTarget)
                             }
-                            if (s.isHoldBoosting) {
+                            if (gestureState.holdBoosting || s.isHoldBoosting) {
+                                gestureState.holdBoosting = false
                                 callbacks.onHoldBoostEnd()
                             }
                             gestureState.mode = 0
+                            gestureState.pinchedThisGesture = false
                         }
                     }
                     true

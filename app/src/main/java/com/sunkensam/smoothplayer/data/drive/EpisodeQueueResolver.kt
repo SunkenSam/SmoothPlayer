@@ -89,7 +89,7 @@ object EpisodeQueueResolver {
                         )
                         if (!seenFiles.add(chosenId)) return@forEachIndexed
                         val isDownloaded = downloads[chosenId]?.isDownloaded == true
-                        if (offlineOnly && !isDownloaded && idx > currentSlotIdx) {
+                        if (offlineOnly && !isDownloaded && idx != currentSlotIdx) {
                             skippedOffline++
                             return@forEachIndexed
                         }
@@ -120,7 +120,7 @@ object EpisodeQueueResolver {
                     val curIdx = group.fileIdsInPlayOrder.indexOf(currentFileId)
                     group.fileIdsInPlayOrder.forEachIndexed { idx, id ->
                         val isDl = downloads[id]?.isDownloaded == true
-                        if (offlineOnly && !isDl && idx > curIdx) {
+                        if (offlineOnly && !isDl && curIdx >= 0 && idx != curIdx) {
                             skippedOffline++
                             return@forEachIndexed
                         }

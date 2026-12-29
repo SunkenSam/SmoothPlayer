@@ -11,7 +11,7 @@ data class AppSettings(
     val holdSpeed: Double = 2.0,
     val swipeSeekSeconds: Int = 90,
     val defaultAspect: AspectMode = AspectMode.FIT,
-    val hwDecoder: HwDecoderMode = HwDecoderMode.AUTO_COPY,
+    val hwDecoder: HwDecoderMode = HwDecoderMode.AUTO_SAFE,
     val subAssOverride: SubAssOverrideMode = SubAssOverrideMode.NO,
     val subFontSize: Int = 55,
     val subPos: Int = 95,
@@ -52,7 +52,9 @@ class SettingsStore(context: Context) {
             holdSpeed = prefs.getFloat("hold_speed", legacyHold.toFloat()).toDouble(),
             swipeSeekSeconds = prefs.getInt("swipe_seek_seconds", 90),
             defaultAspect = AspectMode.entries.getOrElse(prefs.getInt("default_aspect", 0)) { AspectMode.FIT },
-            hwDecoder = HwDecoderMode.entries.getOrElse(prefs.getInt("hw_decoder", 0)) { HwDecoderMode.AUTO_COPY },
+            hwDecoder = HwDecoderMode.entries.getOrElse(
+                prefs.getInt("hw_decoder", HwDecoderMode.AUTO_SAFE.ordinal)
+            ) { HwDecoderMode.AUTO_SAFE },
             subAssOverride = SubAssOverrideMode.entries.getOrElse(prefs.getInt("sub_ass_override", 0)) { SubAssOverrideMode.NO },
             subFontSize = prefs.getInt("sub_font_size", 55),
             subPos = prefs.getInt("sub_pos", 95),

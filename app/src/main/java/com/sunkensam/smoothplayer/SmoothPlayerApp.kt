@@ -8,7 +8,12 @@ import com.sunkensam.smoothplayer.data.SettingsStore
 import com.sunkensam.smoothplayer.data.ThumbnailCache
 import com.sunkensam.smoothplayer.data.WatchStateStore
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
 class SmoothPlayerApp : Application() {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     lateinit var historyStore: HistoryStore
         private set
     lateinit var watchStateStore: WatchStateStore

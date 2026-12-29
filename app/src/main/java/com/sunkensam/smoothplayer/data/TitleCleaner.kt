@@ -17,6 +17,11 @@ object TitleCleaner {
         RegexOption.IGNORE_CASE,
     )
 
+    private val MULTI_SPACE_REGEX = Regex("""\s+""")
+    private val DATE_FORMATTER = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("d MMM yyyy, h:mm a", Locale.US)
+    }
+
     fun cleanForDisplay(raw: String): String {
         val trimmed = raw.trim()
         CAMERA_REGEX.matchEntire(trimmed)?.let { m ->
@@ -33,12 +38,10 @@ object TitleCleaner {
                     set(year, month - 1, day, hour, min, sec)
                     set(Calendar.MILLISECOND, 0)
                 }
-                return SimpleDateFormat("d MMM yyyy, h:mm a", Locale.US).format(cal.time)
+                return DATE_FORMATTER.get()!!.format(cal.time)
             }
         }
-        val noTags = HASHTAG_REGEX.replace(trimmed, "")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
+        val noTags = MULTI_SPACE_REGEX.replace(HASHTAG_REGEX.replace(trimmed, ""), " ").trim()
         return noTags.ifBlank { trimmed }
     }
 }

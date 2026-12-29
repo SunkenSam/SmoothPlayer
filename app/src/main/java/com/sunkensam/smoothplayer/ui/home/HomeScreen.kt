@@ -193,10 +193,12 @@ fun HomeScreen(
         // match exists. Falls back to download-record art offline.
         val driveArtContext = androidx.compose.ui.platform.LocalContext.current
         var driveArt by remember { mutableStateOf<Map<String, DriveArtInfo>>(emptyMap()) }
-        LaunchedEffect(state.history) {
-            val driveIds = state.history.mapNotNull {
+        val driveIds = remember(state.history) {
+            state.history.mapNotNullTo(linkedSetOf()) {
                 com.sunkensam.smoothplayer.data.drive.DriveHistory.fileId(it.uri)
             }
+        }
+        LaunchedEffect(driveIds) {
             if (driveIds.isEmpty()) {
                 driveArt = emptyMap()
                 return@LaunchedEffect

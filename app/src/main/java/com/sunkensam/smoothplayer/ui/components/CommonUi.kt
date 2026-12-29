@@ -141,38 +141,46 @@ fun SmoothSeekBar(
     trackHeight: Dp = 4.dp,
     thumbRadius: Dp = 8.dp,
 ) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val padPx = with(density) { thumbRadius.toPx() }
+    val latestOnChange = androidx.compose.runtime.rememberUpdatedState(onValueChange)
+    val latestOnFinished = androidx.compose.runtime.rememberUpdatedState(onValueChangeFinished)
     var widthPx by remember { mutableStateOf(1f) }
     var dragging by remember { mutableStateOf(false) }
+
+    fun fracAt(x: Float): Float {
+        val usable = (widthPx - padPx * 2f).coerceAtLeast(1f)
+        return ((x - padPx) / usable).coerceIn(0f, 1f)
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(32.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(Unit) {
+            .pointerInput(padPx) {
                 detectTapGestures { offset ->
-                    val frac = (offset.x / widthPx).coerceIn(0f, 1f)
-                    onValueChange(frac)
-                    onValueChangeFinished()
+                    latestOnChange.value(fracAt(offset.x))
+                    latestOnFinished.value()
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(padPx) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         dragging = true
-                        onValueChange((offset.x / widthPx).coerceIn(0f, 1f))
+                        latestOnChange.value(fracAt(offset.x))
                     },
                     onDragEnd = {
                         dragging = false
-                        onValueChangeFinished()
+                        latestOnFinished.value()
                     },
                     onDragCancel = {
                         dragging = false
-                        onValueChangeFinished()
+                        latestOnFinished.value()
                     },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
-                        onValueChange((change.position.x / widthPx).coerceIn(0f, 1f))
+                        latestOnChange.value(fracAt(change.position.x))
                     },
                 )
             },
@@ -282,8 +290,9 @@ fun BitmapOrPlaceholder(
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null) {
+            val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

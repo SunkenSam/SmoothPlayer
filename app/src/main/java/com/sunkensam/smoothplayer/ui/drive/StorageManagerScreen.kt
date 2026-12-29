@@ -175,7 +175,9 @@ fun StorageManagerScreen(
         } else {
             items(clubs, key = { it.clubKey }) { club ->
                 val share = if (totalUsed > 0L) (club.totalSizeBytes.toFloat() / totalUsed.toFloat()).coerceIn(0f, 1f) else 0f
-                val watchedInClub = club.items.count { watchStates[it.record.fileId]?.watched == true }
+                val watchedInClub = club.items.count {
+                    watchStates[it.record.fileId]?.watched == true && it.record.fileId !in keepFileIds
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -89,20 +89,18 @@ import java.util.Locale
 // Shared Drive UI helpers (same package; reused by the other Drive screens).
 // ---------------------------------------------------------------------------
 
-/** Process-wide bitmap cache backed by disk cache so posters survive restarts offline. */
+/** Process-wide byte-sized LRU bitmap cache backed by disk cache so posters survive restarts offline. */
 private object TmdbBitmapCache {
-    private const val MAX_ENTRIES = 96
-    private val map = object : LinkedHashMap<String, Bitmap>(MAX_ENTRIES, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean =
-            size > MAX_ENTRIES
+    private const val MAX_DISK_FILES = 180
+    private val maxKb = (Runtime.getRuntime().maxMemory() / 1024L / 8L).toInt().coerceIn(8 * 1024, 48 * 1024)
+    private val lru = object : android.util.LruCache<String, Bitmap>(maxKb) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
     }
 
-    @Synchronized
-    fun get(key: String): Bitmap? = map[key]
+    fun get(key: String): Bitmap? = lru.get(key)
 
-    @Synchronized
     fun put(key: String, bitmap: Bitmap) {
-        map[key] = bitmap
+        lru.put(key, bitmap)
     }
 
     fun diskFile(cacheDir: java.io.File, url: String): java.io.File {
@@ -112,6 +110,36 @@ private object TmdbBitmapCache {
         val name = digest.joinToString("") { "%02x".format(it) } + ".img"
         return java.io.File(dir, name)
     }
+
+    fun pruneDiskIfNeeded(dir: java.io.File?) {
+        dir ?: return
+        runCatching {
+            val files = dir.listFiles()?.filter { it.name.endsWith(".img") }.orEmpty()
+            if (files.size > MAX_DISK_FILES) {
+                files.sortedBy { it.lastModified() }.take(files.size - MAX_DISK_FILES).forEach { it.delete() }
+            }
+        }
+    }
+}
+
+private fun decodeSampledBytes(bytes: ByteArray, maxDim: Int = 1080): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) sample *= 2
+    return runCatching {
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    }.getOrNull()
+}
+
+private fun decodeSampledFile(path: String, maxDim: Int = 1080): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    var sample = 1
+    while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) sample *= 2
+    return runCatching {
+        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+    }.getOrNull()
 }
 
 private suspend fun fetchTmdbBitmap(
@@ -124,7 +152,7 @@ private suspend fun fetchTmdbBitmap(
         TmdbBitmapCache.get(localKey)?.let { return@withContext it }
         val f = java.io.File(localPath)
         if (f.exists() && f.length() > 0L) {
-            val decoded = runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
+            val decoded = decodeSampledFile(f.absolutePath)
             if (decoded != null) {
                 TmdbBitmapCache.put(localKey, decoded)
                 return@withContext decoded
@@ -135,7 +163,7 @@ private suspend fun fetchTmdbBitmap(
     TmdbBitmapCache.get(url)?.let { return@withContext it }
     val disk = runCatching { TmdbBitmapCache.diskFile(cacheDir, url) }.getOrNull()
     if (disk != null && disk.exists() && disk.length() > 0L) {
-        val decoded = runCatching { BitmapFactory.decodeFile(disk.absolutePath) }.getOrNull()
+        val decoded = decodeSampledFile(disk.absolutePath)
         if (decoded != null) {
             TmdbBitmapCache.put(url, decoded)
             return@withContext decoded
@@ -151,13 +179,15 @@ private suspend fun fetchTmdbBitmap(
         }
         if (connection.responseCode !in 200..299) return@withContext null
         val bytes = connection.inputStream.use { it.readBytes() }
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
+        if (bytes.size > 12 * 1024 * 1024) return@withContext null
+        val bitmap = decodeSampledBytes(bytes) ?: return@withContext null
         TmdbBitmapCache.put(url, bitmap)
         if (disk != null) {
             runCatching {
-                val tmp = java.io.File(disk.parentFile, disk.name + ".tmp")
+                val tmp = java.io.File(disk.parentFile, "${disk.name}.${System.nanoTime()}.tmp")
                 tmp.writeBytes(bytes)
-                tmp.renameTo(disk)
+                if (!tmp.renameTo(disk)) tmp.delete()
+                TmdbBitmapCache.pruneDiskIfNeeded(disk.parentFile)
             }
         }
         bitmap
@@ -199,8 +229,9 @@ internal fun TmdbArtwork(
     ) {
         val loaded = bitmap
         if (loaded != null) {
+            val imageBitmap = remember(loaded) { loaded.asImageBitmap() }
             Image(
-                bitmap = loaded.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = title,
                 contentScale = contentScale,
                 alignment = alignment,

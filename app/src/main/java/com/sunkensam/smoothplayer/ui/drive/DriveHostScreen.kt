@@ -86,6 +86,7 @@ fun DriveHostScreen(
     var reMatchGroup by remember { mutableStateOf<LibraryTitleGroup?>(null) }
     var reMatchResults by remember { mutableStateOf<List<TmdbSearchResult>>(emptyList()) }
     var reMatchSearching by remember { mutableStateOf(false) }
+    var reMatchSearchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var availableFolders by remember { mutableStateOf<List<DriveFolderNode>>(emptyList()) }
     var matchTick by remember { mutableStateOf(0) }
 
@@ -167,7 +168,6 @@ fun DriveHostScreen(
                 folder = file.ancestorSegments.lastOrNull().orEmpty(),
                 isExternal = true,
             )
-            if (!watched) app.historyStore.savePosition(DriveHistory.uri(id), 0L, duration)
         }
     }
 
@@ -335,8 +335,9 @@ fun DriveHostScreen(
             results = reMatchResults,
             isSearching = reMatchSearching,
             onSearch = { query, mediaType ->
+                reMatchSearchJob?.cancel()
                 reMatchSearching = true
-                scope.launch(Dispatchers.IO) {
+                reMatchSearchJob = scope.launch(Dispatchers.IO) {
                     val results = graph.matcher.searchForRematch(query, mediaType)
                     withContext(Dispatchers.Main) {
                         reMatchResults = results
@@ -345,6 +346,8 @@ fun DriveHostScreen(
                 }
             },
             onPick = { result ->
+                reMatchSearchJob?.cancel()
+                reMatchSearching = false
                 scope.launch(Dispatchers.IO) {
                     graph.matcher.applyManualMatch(group, result)
                     withContext(Dispatchers.Main) {
@@ -354,12 +357,18 @@ fun DriveHostScreen(
                 }
             },
             onSeasonOffset = { season, offset ->
-                (group as? ShowTitleGroup)?.let {
-                    graph.matcher.applySeasonOffset(it, season, offset)
-                    matchTick++
+                (group as? ShowTitleGroup)?.let { show ->
+                    scope.launch(Dispatchers.IO) {
+                        graph.matcher.applySeasonOffset(show, season, offset)
+                        withContext(Dispatchers.Main) { matchTick++ }
+                    }
                 }
             },
-            onDismiss = { reMatchGroup = null },
+            onDismiss = {
+                reMatchSearchJob?.cancel()
+                reMatchSearching = false
+                reMatchGroup = null
+            },
         )
     }
 }

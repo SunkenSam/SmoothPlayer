@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,31 +32,50 @@ class DriveWatchSync(
     private val auth: FolioAuth,
     private val watchStateStore: WatchStateStore,
 ) {
+    private val syncMutex = Mutex()
     private val _status = MutableStateFlow<SyncStatus>(SyncStatus.Idle)
     val status: StateFlow<SyncStatus> = _status.asStateFlow()
 
-    suspend fun syncNow(): SyncStatus = withContext(Dispatchers.IO) {
-        _status.value = SyncStatus.Syncing
-        try {
-            val token = auth.accessToken() ?: return@withContext SyncStatus.Error("Not signed in to Drive").also {
-                _status.value = it
+    suspend fun syncNow(): SyncStatus = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            _status.value = SyncStatus.Syncing
+            try {
+                var token = auth.accessToken() ?: return@withContext SyncStatus.Error("Not signed in to Drive").also {
+                    _status.value = it
+                }
+                val fileId = try {
+                    findSyncFileId(token)
+                } catch (_: UnauthorizedException) {
+                    token = auth.refresh(force = true) ?: throw IllegalStateException("Drive session expired")
+                    findSyncFileId(token)
+                }
+                val remote = if (fileId != null) readRemoteStates(token, fileId) else emptyMap()
+                val local = watchStateStore.driveEntriesForSync()
+                val merged = WatchRules.merge(local, remote)
+                watchStateStore.applyMerged(merged)
+                if (fileId == null || merged != remote) {
+                    writeRemoteStates(token, fileId, merged)
+                }
+                SyncStatus.Ok(merged.size, System.currentTimeMillis()).also { _status.value = it }
+            } catch (s: MissingScopeException) {
+                SyncStatus.NeedsScope(s.message ?: "folio-auth token does not include drive.appdata permission")
+                    .also { _status.value = it }
+            } catch (e: Exception) {
+                SyncStatus.Error(e.message ?: "Sync failed").also { _status.value = it }
             }
-            val fileId = findSyncFileId(token)
-            val remote = if (fileId != null) readRemoteStates(token, fileId) else emptyMap()
-            val local = watchStateStore.driveEntriesForSync()
-            val merged = WatchRules.merge(local, remote)
-            watchStateStore.applyMerged(merged)
-            writeRemoteStates(token, fileId, merged)
-            SyncStatus.Ok(merged.size, System.currentTimeMillis()).also { _status.value = it }
-        } catch (s: MissingScopeException) {
-            SyncStatus.NeedsScope(s.message ?: "folio-auth token does not include drive.appdata permission")
-                .also { _status.value = it }
-        } catch (e: Exception) {
-            SyncStatus.Error(e.message ?: "Sync failed").also { _status.value = it }
         }
     }
 
     private class MissingScopeException(msg: String) : Exception(msg)
+    private class UnauthorizedException : Exception("HTTP 401")
+
+    private fun isScopeError(body: String): Boolean {
+        val lower = body.lowercase()
+        return lower.contains("insufficientpermissions") ||
+            lower.contains("insufficient_scope") ||
+            lower.contains("insufficient authentication scopes") ||
+            lower.contains("appdata")
+    }
 
     private fun findSyncFileId(token: String): String? {
         val url = "https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name%3D'$FILE_NAME'&fields=files(id)&pageSize=1"
@@ -67,7 +88,8 @@ class DriveWatchSync(
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code == 403) {
+            if (code == 401) throw UnauthorizedException()
+            if (code == 403 && isScopeError(body)) {
                 throw MissingScopeException(
                     "Drive sync requires the drive.appdata scope in folio-auth.pages.dev.",
                 )
@@ -86,10 +108,20 @@ class DriveWatchSync(
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Accept-Encoding", "identity")
                 connectTimeout = 10_000; readTimeout = 15_000
             }
             val code = conn.responseCode
-            if (code !in 200..299) return emptyMap()
+            if (code == 404) return emptyMap()
+            if (code == 401) throw UnauthorizedException()
+            if (code !in 200..299) {
+                val errBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code == 403 && isScopeError(errBody)) {
+                    throw MissingScopeException("Drive sync requires the drive.appdata scope in folio-auth.pages.dev.")
+                }
+                // Never return emptyMap() on transient errors, otherwise merge+PATCH wipes remote watch states!
+                throw IllegalStateException("Sync download failed ($code)")
+            }
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             decodeJson(body)
         } finally {
@@ -132,7 +164,11 @@ class DriveWatchSync(
                 conn.outputStream.use { it.write(body) }
             }
             val code = conn.responseCode
-            if (code == 403) {
+            val errBody = if (code !in 200..299) {
+                conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            } else ""
+            if (code == 401) throw UnauthorizedException()
+            if (code == 403 && isScopeError(errBody)) {
                 throw MissingScopeException(
                     "Drive sync requires the drive.appdata scope in folio-auth.pages.dev.",
                 )

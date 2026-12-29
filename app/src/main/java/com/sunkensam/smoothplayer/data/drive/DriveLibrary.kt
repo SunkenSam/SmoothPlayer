@@ -78,7 +78,7 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
             val found = ConcurrentHashMap<String, DriveFileItem>() // dedupe by fileId (parent+child roots)
             val visited = ConcurrentHashMap.newKeySet<String>()
             val folders = AtomicInteger(0)
-            val semaphore = Semaphore(4)
+            val semaphore = Semaphore(6)
             val lastProgressMs = java.util.concurrent.atomic.AtomicLong(0L)
             val onProgress: () -> Unit = {
                 val now = System.currentTimeMillis()
@@ -184,7 +184,7 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
             val fields = URLEncoder.encode(
                 "nextPageToken,files(id,name,mimeType,size,modifiedTime,md5Checksum,shortcutDetails,videoMediaMetadata)", "UTF-8")
             var url = "https://www.googleapis.com/drive/v3/files?q=$q&fields=$fields&pageSize=1000" +
-                "&supportsAllDrives=true&includeItemsFromAllDrives=true&orderBy=folder,name"
+                "&supportsAllDrives=true&includeItemsFromAllDrives=true"
             if (page != null) url += "&pageToken=${URLEncoder.encode(page, "UTF-8")}"
             val (code, body) = httpGetWithRetry(url, token)
             if (code == 401) throw DriveUnauthorizedException()
@@ -232,7 +232,7 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
         val token = auth.accessToken() ?: return null
         return StreamRequest(
             "https://www.googleapis.com/drive/v3/files/$fileId?alt=media&supportsAllDrives=true",
-            mapOf("Authorization" to "Bearer $token"), fileId)
+            mapOf("Authorization" to "Bearer $token", "Accept-Encoding" to "identity"), fileId)
     }
     override suspend fun onUnauthorized(): Boolean = auth.refresh(force = true) != null
 

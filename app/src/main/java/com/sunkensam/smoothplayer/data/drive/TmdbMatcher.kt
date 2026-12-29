@@ -445,6 +445,7 @@ class JsonTmdbSeasonStore(context: Context) {
         return map
     }
 
+    @Synchronized
     fun seasonMeta(groupKey: String, season: Int): TmdbSeasonMeta? =
         seasons()[seasonKey(groupKey, season)]
 

@@ -109,6 +109,7 @@ enum class HwDecoderMode(val label: String, val mpvValue: String) {
     AUTO_COPY("Hardware (copy)", "mediacodec-copy"),
     AUTO_SAFE("Hardware (auto)", "auto-safe"),
     SOFTWARE("Software", "no"),
+    MEDIACODEC("Hardware (direct)", "mediacodec"),
 }
 
 enum class SubAssOverrideMode(val label: String, val mpvValue: String) {
@@ -176,14 +177,18 @@ object MediaFormat {
     )
 
     private val YEAR_REGEX = Regex("""(?<!\d)((?:19|20)\d{2})(?!\d)""")
+    private val SEPARATORS_REGEX = Regex("""[._]+""")
+    private val BRACKETS_REGEX = Regex("""\[[^\]]*]""")
+    private val PAREN_YEAR_REGEX = Regex("""\((?:19|20)\d{2}.*?\)""")
+    private val MULTI_SPACE_REGEX = Regex("""\s+""")
 
     fun cleanTitle(raw: String): String {
         val noExt = raw.substringBeforeLast('.')
             .ifBlank { raw }
         var s = noExt
-            .replace(Regex("""[._]+"""), " ")
-            .replace(Regex("""\[[^\]]*]"""), " ")
-            .replace(Regex("""\((?:19|20)\d{2}.*?\)"""), " ")
+            .let { SEPARATORS_REGEX.replace(it, " ") }
+            .let { BRACKETS_REGEX.replace(it, " ") }
+            .let { PAREN_YEAR_REGEX.replace(it, " ") }
             .trim()
         s = JUNK_TOKENS.replace(s, "").trim()
         // Strip trailing standalone year if something remains before it
@@ -192,7 +197,7 @@ object MediaFormat {
             val before = s.substring(0, yearMatch.range.first).trim().trimEnd('-', '(', '[')
             if (before.isNotBlank()) s = before
         }
-        val base = s.replace(Regex("""\s+"""), " ").trim().ifBlank {
+        val base = MULTI_SPACE_REGEX.replace(s, " ").trim().ifBlank {
             noExt.replace('.', ' ').replace('_', ' ').trim().ifBlank { raw }
         }
         return TitleCleaner.cleanForDisplay(base)

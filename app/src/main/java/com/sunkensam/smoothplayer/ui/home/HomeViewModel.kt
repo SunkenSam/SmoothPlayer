@@ -131,42 +131,49 @@ class HomeViewModel(
         }
     }
 
+    private var scanJob: kotlinx.coroutines.Job? = null
+
     fun rescan() {
         if (!_uiState.value.hasPermission) return
+        scanJob?.cancel()
         _uiState.update { it.copy(isScanning = true) }
-        viewModelScope.launch(Dispatchers.IO) {
-            val showWa = settingsStore.settings.value.showWhatsAppFolders
-            val (videos, audios) = mediaRepo.scanAll(showWa)
-            val allItems = videos + audios
-            val folders = allItems.groupBy { it.folder.ifBlank { "Internal Storage" } }
-                .entries
-                .sortedBy { it.key.lowercase() }
-                .map { (key, list) ->
-                    FolderSummary(
-                        key = key,
-                        displayName = key.substringAfterLast('/').ifBlank { key },
-                        fullPath = key,
-                        itemCount = list.size,
-                        videoCount = list.count { it.isVideo },
-                        audioCount = list.count { !it.isVideo },
-                        previewItem = list.firstOrNull { it.isVideo } ?: list.firstOrNull(),
+        scanJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val showWa = settingsStore.settings.value.showWhatsAppFolders
+                val (videos, audios) = mediaRepo.scanAll(showWa)
+                val allItems = videos + audios
+                val folders = allItems.groupBy { it.folder.ifBlank { "Internal Storage" } }
+                    .entries
+                    .sortedBy { it.key.lowercase() }
+                    .map { (key, list) ->
+                        FolderSummary(
+                            key = key,
+                            displayName = key.substringAfterLast('/').ifBlank { key },
+                            fullPath = key,
+                            itemCount = list.size,
+                            videoCount = list.count { it.isVideo },
+                            audioCount = list.count { !it.isVideo },
+                            previewItem = list.firstOrNull { it.isVideo } ?: list.firstOrNull(),
+                        )
+                    }
+                val currentSettings = settingsStore.settings.value
+                val newFiles = if (currentSettings.lastSeenLibraryTimeSec > 0L) {
+                    allItems.filter { it.dateAddedSec > currentSettings.lastSeenLibraryTimeSec }
+                        .sortedByDescending { it.dateAddedSec }
+                } else emptyList()
+
+                _uiState.update { cur ->
+                    cur.copy(
+                        isScanning = false,
+                        videos = videos,
+                        audios = audios,
+                        folders = folders,
+                        newFiles = newFiles,
+                        hero = computeHero(cur.history, allItems, cur.watchLater),
                     )
                 }
-            val currentSettings = settingsStore.settings.value
-            val newFiles = if (currentSettings.lastSeenLibraryTimeSec > 0L) {
-                allItems.filter { it.dateAddedSec > currentSettings.lastSeenLibraryTimeSec }
-                    .sortedByDescending { it.dateAddedSec }
-            } else emptyList()
-
-            _uiState.update { cur ->
-                cur.copy(
-                    isScanning = false,
-                    videos = videos,
-                    audios = audios,
-                    folders = folders,
-                    newFiles = newFiles,
-                    hero = computeHero(cur.history, allItems, cur.watchLater),
-                )
+            } finally {
+                _uiState.update { if (it.isScanning) it.copy(isScanning = false) else it }
             }
         }
     }

@@ -69,7 +69,7 @@ class PlaybackAudioHelper(
                         .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
                         .build(),
                 )
-                .setOnAudioFocusChangeListener(focusListener)
+                .setOnAudioFocusChangeListener(focusListener, android.os.Handler(android.os.Looper.getMainLooper()))
                 .build()
             focusRequest = req
             am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED

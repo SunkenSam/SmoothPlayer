@@ -13,6 +13,8 @@ class MediaRepository(private val context: Context) {
 
     private var videoObserver: ContentObserver? = null
     private var audioObserver: ContentObserver? = null
+    private var observerHandler: Handler? = null
+    private var debouncedRunnable: Runnable? = null
 
     fun scanAll(showWhatsAppFolders: Boolean): Pair<List<MediaItem>, List<MediaItem>> {
         val videos = try {
@@ -140,11 +142,9 @@ class MediaRepository(private val context: Context) {
     fun registerObserver(onChange: () -> Unit) {
         unregisterObserver()
         val handler = Handler(Looper.getMainLooper())
-        val debounced = object : Runnable {
-            override fun run() {
-                onChange()
-            }
-        }
+        val debounced = Runnable { onChange() }
+        observerHandler = handler
+        debouncedRunnable = debounced
         val observer = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) {
                 handler.removeCallbacks(debounced)
@@ -168,6 +168,9 @@ class MediaRepository(private val context: Context) {
     }
 
     fun unregisterObserver() {
+        debouncedRunnable?.let { observerHandler?.removeCallbacks(it) }
+        debouncedRunnable = null
+        observerHandler = null
         videoObserver?.let {
             try {
                 context.contentResolver.unregisterContentObserver(it)

@@ -99,6 +99,7 @@ interface MpvListener {
     fun onMpvPropertyBoolean(name: String, value: Boolean)
     fun onMpvPropertyDouble(name: String, value: Double)
     fun onMpvEndFile(eofReached: Boolean)
+    fun onMpvFileLoaded() {}
 }
 
 /**
@@ -118,9 +119,11 @@ class MpvController(
         private set
 
     private var pfd: ParcelFileDescriptor? = null
+    private var pendingClosePfd: ParcelFileDescriptor? = null
     private var surfaceAttached = false
     private var voDisabledForSurfaceLoss = false
     private var currentHeaders: String? = null
+    private var currentAspectMode: AspectMode = AspectMode.FIT
     private var pendingSidecars: List<String> = emptyList()
     private var lastSurfaceWidth = 1
     private var lastSurfaceHeight = 1
@@ -153,11 +156,27 @@ class MpvController(
             safeSetOption("gpu-context", "android")
             safeSetOption("force-window", "yes")
             safeSetOption("hwdec", settings.hwDecoder.mpvValue)
+            safeSetOption("hwdec-codecs", "all")
+            safeSetOption("vd-lavc-threads", "0")
+            safeSetOption("framedrop", "vo")
+            safeSetOption("video-sync", "audio")
             safeSetOption("ao", "audiotrack")
             safeSetOption("volume-max", "200")
+            // Smooth 2x / variable-speed playback without AudioTrack pipeline reinit glitches
+            safeSetOption("audio-pitch-correction", "yes")
+            safeSetOption("audio-buffer", "0.2")
+            safeSetOption("audio-stream-silence", "yes")
+            safeSetOption("af", "scaletempo=stride=30:overlap=0.2:search=14")
+            // Generous forward cache + auto-reconnect for smooth Drive streaming at 1x–2x+
             safeSetOption("cache", "yes")
-            safeSetOption("demuxer-max-bytes", "64MiB")
-            safeSetOption("demuxer-max-back-bytes", "32MiB")
+            safeSetOption("demuxer-max-bytes", "128MiB")
+            safeSetOption("demuxer-max-back-bytes", "16MiB")
+            safeSetOption("cache-secs", "60")
+            safeSetOption("demuxer-readahead-secs", "30")
+            safeSetOption("cache-pause-initial", "yes")
+            safeSetOption("cache-pause-wait", "2")
+            safeSetOption("network-timeout", "20")
+            safeSetOption("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5")
             safeSetOption("sub-auto", "fuzzy")
 
             safeSetOption("config-dir", mpvDir.absolutePath)
@@ -168,7 +187,7 @@ class MpvController(
             safeSetOption("sub-visibility", "yes")
             safeSetOption("sub-ass", "yes")
             safeSetOption("sub-ass-override", settings.subAssOverride.mpvValue)
-            safeSetOption("blend-subtitles", "yes")
+            safeSetOption("blend-subtitles", "no")
             safeSetOption("sub-scale", "1.0")
             safeSetOption("sub-font-size", settings.subFontSize.toString())
             safeSetOption("sub-pos", settings.subPos.toString())
@@ -177,11 +196,12 @@ class MpvController(
             safeSetOption("sub-border-size", "3")
             safeSetOption("sub-shadow-offset", "1")
             safeSetOption("embeddedfonts", "yes")
-            safeSetOption("demuxer-mkv-subtitle-preroll", "yes")
+            safeSetOption("demuxer-mkv-subtitle-preroll", "no")
             safeSetOption("sub-fix-timing", "yes")
             safeSetOption("ytdl", "no")
             safeSetOption("keep-open", "yes")
-            safeSetOption("hr-seek", "yes")
+            safeSetOption("hr-seek", "no")
+            safeSetOption("hr-seek-framedrop", "yes")
 
             // S1: Enable TLS verification using bundled CA certificates.
             if (caFile.exists() && caFile.length() > 20_000L) {
@@ -259,6 +279,10 @@ class MpvController(
         lastSurfaceHeight = height
         try {
             MPVLib.setPropertyString("android-surface-size", "${width}x$height")
+            if (currentAspectMode == AspectMode.STRETCH) {
+                val ratio = width.coerceAtLeast(1).toDouble() / height.coerceAtLeast(1)
+                MPVLib.setPropertyString("video-aspect-override", ratio.toString())
+            }
         } catch (_: Throwable) {}
     }
 
@@ -290,24 +314,31 @@ class MpvController(
         currentHeaders = headers
         pendingSidecars = sidecarSubPaths
         return try {
-            // Always set (clearing when null): otherwise a previous Drive
-            // Bearer token / Cookie leaks to the next external stream.
-            MPVLib.setPropertyString("http-header-fields", headers ?: "")
+            // Always clear previous HTTP headers so Drive Bearer tokens never leak to non-Drive URLs
+            MPVLib.setPropertyString("http-header-fields", headers.orEmpty())
+            val oldPfd = pfd
             val target: String = when (uri.scheme) {
                 "content" -> {
-                    pfd?.close()
-                    pfd = context.contentResolver.openFileDescriptor(uri, "r")
-                    val fd = pfd?.fd ?: return Result.failure(IllegalStateException("Cannot open file descriptor"))
-                    "fd://$fd"
+                    val opened = context.contentResolver.openFileDescriptor(uri, "r")
+                        ?: return Result.failure(IllegalStateException("Cannot open file descriptor"))
+                    pfd = opened
+                    "fd://${opened.fd}"
                 }
-                "file" -> uri.path ?: uriStr
-                else -> uriStr
+                "file" -> {
+                    pfd = null
+                    uri.path ?: uriStr
+                }
+                else -> {
+                    pfd = null
+                    uriStr
+                }
+            }
+            if (oldPfd != null && oldPfd !== pfd) {
+                try { pendingClosePfd?.close() } catch (_: Throwable) {}
+                pendingClosePfd = oldPfd
             }
             loadedUri = uriStr
             MPVLib.command(arrayOf("loadfile", target))
-            try {
-                MPVLib.setPropertyBoolean("sub-visibility", true)
-            } catch (_: Throwable) {}
             Result.success(Unit)
         } catch (t: Throwable) {
             Result.failure(t)
@@ -534,12 +565,16 @@ class MpvController(
             audioSampleRate = safeGetInt("audio-params/samplerate") ?: 0,
             decoder = safeGetString("hwdec-current").orEmpty(),
             fileFormat = safeGetString("file-format").orEmpty(),
-            fileSizeBytes = safeGetInt("file-size")?.toLong()?.takeIf { it > 0 } ?: 0L,
-            videoBitrate = safeGetInt("video-bitrate")?.toLong()?.takeIf { it > 0 } ?: 0L,
-            audioBitrate = safeGetInt("audio-bitrate")?.toLong()?.takeIf { it > 0 } ?: 0L,
+            fileSizeBytes = safeGetString("file-size")?.toLongOrNull()?.takeIf { it > 0L }
+                ?: safeGetDouble("file-size")?.toLong()?.takeIf { it > 0L } ?: 0L,
+            videoBitrate = safeGetString("video-bitrate")?.toLongOrNull()?.takeIf { it > 0L }
+                ?: safeGetDouble("video-bitrate")?.toLong()?.takeIf { it > 0L } ?: 0L,
+            audioBitrate = safeGetString("audio-bitrate")?.toLongOrNull()?.takeIf { it > 0L }
+                ?: safeGetDouble("audio-bitrate")?.toLong()?.takeIf { it > 0L } ?: 0L,
             isHdr = isHdr,
             cacheDurationSec = safeGetDouble("demuxer-cache-duration") ?: 0.0,
-            droppedFrames = safeGetInt("decoder-frame-drop-count") ?: 0,
+            droppedFrames = (safeGetInt("decoder-frame-drop-count") ?: 0) +
+                (safeGetInt("frame-drop-count") ?: 0),
         )
     }
 
@@ -568,6 +603,11 @@ class MpvController(
         if (!isReady) return null
         return try {
             val dir = File(context.cacheDir, "screenshots").apply { mkdirs() }
+            // Prune older screenshots so cache doesn't grow unbounded
+            runCatching {
+                val old = dir.listFiles()?.sortedByDescending { it.lastModified() }.orEmpty()
+                if (old.size > 8) old.drop(8).forEach { it.delete() }
+            }
             val out = File(dir, "smooth_${System.currentTimeMillis()}.png")
             MPVLib.command(arrayOf("screenshot-to-file", out.absolutePath, "subtitles"))
             out
@@ -576,8 +616,15 @@ class MpvController(
         }
     }
 
+    private fun closePendingPfd() {
+        val old = pendingClosePfd ?: return
+        pendingClosePfd = null
+        try { old.close() } catch (_: Throwable) {}
+    }
+
     fun destroy() {
         if (!isReady) return
+        detachSurface()
         try {
             MPVLib.removeObserver(this)
             MPVLib.destroy()
@@ -586,6 +633,7 @@ class MpvController(
         surfaceAttached = false
         voDisabledForSurfaceLoss = false
         loadedUri = null
+        closePendingPfd()
         try {
             pfd?.close()
         } catch (_: Throwable) {}
@@ -594,8 +642,15 @@ class MpvController(
 
     override fun event(eventId: Int) {
         try {
-            if (eventId == MPVLib.MPV_EVENT_END_FILE) {
-                listener.onMpvEndFile(isEofReached())
+            when (eventId) {
+                MPVLib.MPV_EVENT_FILE_LOADED -> {
+                    closePendingPfd()
+                    listener.onMpvFileLoaded()
+                }
+                MPVLib.MPV_EVENT_END_FILE -> {
+                    closePendingPfd()
+                    listener.onMpvEndFile(isEofReached())
+                }
             }
         } catch (_: Throwable) {}
     }

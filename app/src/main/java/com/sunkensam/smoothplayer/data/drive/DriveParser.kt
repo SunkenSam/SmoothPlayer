@@ -1027,9 +1027,9 @@ object DriveParser {
                 for (work in groupWorks) {
                     if (work.epSeason == null) continue
                     if (splitSeason != null && work.epSeason != splitSeason) continue
-                    work.epSeason = (work.epSeason ?: 1) + override.seasonOffset
-                    work.epStart = (work.epStart ?: 1) + override.episodeOffset
-                    work.epEnd = (work.epEnd ?: work.epStart ?: 1) + override.episodeOffset
+                    work.epSeason = ((work.epSeason ?: 1) + override.seasonOffset).coerceAtLeast(0)
+                    work.epStart = ((work.epStart ?: 1) + override.episodeOffset).coerceAtLeast(1)
+                    work.epEnd = ((work.epEnd ?: work.epStart ?: 1) + override.episodeOffset).coerceAtLeast(work.epStart ?: 1)
                     work.flags -= ParseFlag.POSSIBLE_ABSOLUTE_OFFSET
                 }
             }
@@ -1203,7 +1203,7 @@ object DriveParser {
         for (work in members) {
             if (work.kind != DriveParseKind.EPISODE || work.epSeason == null) continue
             val start = work.epStart ?: continue
-            val end = maxOf(work.epEnd ?: start, start)
+            val end = maxOf(work.epEnd ?: start, start).coerceAtMost(start + 20)
             for (episode in start..end) {
                 slotMembers.getOrPut(work.epSeason!! to episode) { mutableListOf() }
                     .add(work)

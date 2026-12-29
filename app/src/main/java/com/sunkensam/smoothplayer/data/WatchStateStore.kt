@@ -165,7 +165,7 @@ class WatchStateStore(context: Context, historyStore: HistoryStore) :
         val effDur = if (durationMs > 0L) durationMs else (existing?.durationMs ?: 0L)
         val safePos = positionMs.coerceAtLeast(0L)
         val watched = forceWatched ?: (
-            (existing?.watched == true && safePos >= effDur * 0.90) ||
+            (existing?.watched == true && effDur > 0L && safePos >= effDur * 0.90) ||
                 WatchRules.isWatched(safePos, effDur)
             )
         val next = WatchState(

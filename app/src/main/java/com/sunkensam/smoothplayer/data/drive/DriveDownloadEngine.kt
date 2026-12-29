@@ -132,7 +132,6 @@ class DriveDownloadEngine(
 
     override fun pause(fileId: String) {
         scope.launch {
-            stopSafely(fileId)
             mutex.withLock {
                 updateLocked(fileId) {
                     it.copy(
@@ -144,7 +143,11 @@ class DriveDownloadEngine(
                     )
                 }
                 publish(persist = true)
+            }
+            stopSafely(fileId, reschedule = false)
+            mutex.withLock {
                 scheduleNextLocked()
+                updateBackgroundServiceLocked()
             }
         }
     }
@@ -166,7 +169,7 @@ class DriveDownloadEngine(
                 publish(persist = true)
                 running.keys.toList()
             }
-            ids.forEach { stopSafely(it) }
+            ids.forEach { stopSafely(it, reschedule = false) }
             // Keep the paused notification (Resume/Cancel) instead of
             // stopping the service outright.
             mutex.withLock { updateBackgroundServiceLocked() }
@@ -190,7 +193,7 @@ class DriveDownloadEngine(
                 publish(persist = true)
                 running.keys.toList()
             }
-            ids.forEach { stopSafely(it) }
+            ids.forEach { stopSafely(it, reschedule = false) }
         }
     }
 
@@ -251,16 +254,21 @@ class DriveDownloadEngine(
     override fun cancel(fileId: String) {
         scope.launch {
             val removed = mutex.withLock {
-                // Remove record immediately so stale task never re-adds it
                 val r = records.firstOrNull { it.fileId == fileId }
                 records.removeAll { it.fileId == fileId }
+                stoppingIds.add(fileId)
                 publish(persist = true)
                 r
             }
-            stopSafely(fileId)
-            // Clean up media + poster/backdrop/subtitles after writer stopped.
+            stopSafely(fileId, reschedule = false, keepStopping = true)
             removed?.let { deleteFilesFor(it) }
-            mutex.withLock { scheduleNextLocked() }
+            dir.listFiles { f -> f.name.startsWith("$fileId-") }.orEmpty()
+                .forEach { try { it.delete() } catch (_: Throwable) {} }
+            mutex.withLock {
+                stoppingIds.remove(fileId)
+                scheduleNextLocked()
+                updateBackgroundServiceLocked()
+            }
         }
     }
 
@@ -273,12 +281,17 @@ class DriveDownloadEngine(
             val removed = mutex.withLock {
                 val r = records.filter { it.fileId in idSet }
                 records.removeAll { it.fileId in idSet }
+                stoppingIds.addAll(idSet)
                 publish(persist = true)
                 r
             }
-            idSet.forEach { stopSafely(it) }
+            idSet.forEach { stopSafely(it, reschedule = false, keepStopping = true) }
             removed.forEach { deleteFilesFor(it) }
-            mutex.withLock { scheduleNextLocked() }
+            mutex.withLock {
+                stoppingIds.removeAll(idSet)
+                scheduleNextLocked()
+                updateBackgroundServiceLocked()
+            }
         }
     }
 
@@ -601,16 +614,16 @@ class DriveDownloadEngine(
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 headers?.forEach { (k, v) -> setRequestProperty(k, v) }
+                setRequestProperty("Accept-Encoding", "identity")
                 connectTimeout = 12_000
                 readTimeout = 20_000
             }
             if (conn.responseCode in 200..299) {
-                val tmp = File(dest.parentFile, dest.name + ".tmp")
+                val tmp = File(dest.parentFile, "${dest.name}.${System.nanoTime()}.tmp")
                 conn.inputStream.use { input ->
                     tmp.outputStream().use { out -> input.copyTo(out) }
                 }
                 if (tmp.length() > 0L) {
-                    if (dest.exists()) dest.delete()
                     tmp.renameTo(dest)
                     true
                 } else {

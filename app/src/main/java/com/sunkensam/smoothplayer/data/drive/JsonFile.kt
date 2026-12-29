@@ -16,8 +16,19 @@ class JsonFile(context: Context, name: String) {
     } catch (_: Exception) { null }
     @Synchronized fun write(text: String) {
         val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(file)) { file.writeText(text); tmp.delete() }
+        java.io.FileOutputStream(tmp).use { fos ->
+            fos.write(text.toByteArray(Charsets.UTF_8))
+            fos.flush()
+            try { fos.fd.sync() } catch (_: Throwable) {}
+        }
+        if (!tmp.renameTo(file)) {
+            java.io.FileOutputStream(file).use { fos ->
+                fos.write(text.toByteArray(Charsets.UTF_8))
+                fos.flush()
+                try { fos.fd.sync() } catch (_: Throwable) {}
+            }
+            tmp.delete()
+        }
     }
     fun write(obj: JSONObject) = write(obj.toString())
     fun write(arr: JSONArray) = write(arr.toString())

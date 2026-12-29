@@ -29,7 +29,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -189,7 +191,7 @@ fun PlayerDrawerOverlay(
                     val slideY = ((1f - openProgress) * sheetHeightPx).roundToInt()
                     IntOffset(0, slideY + dragOffsetY.value.roundToInt().coerceAtLeast(0))
                 }
-                .pointerInput(Unit) {
+                .pointerInput(sheetHeightPx) {
                     detectVerticalDragGestures(
                         onVerticalDrag = { change, dragAmount ->
                             val next = (dragOffsetY.value + dragAmount).coerceAtLeast(0f)
@@ -219,7 +221,7 @@ fun PlayerDrawerOverlay(
                     val slideX = ((1f - openProgress) * drawerWidthPx).roundToInt()
                     IntOffset(slideX + dragOffsetX.value.roundToInt().coerceAtLeast(0), 0)
                 }
-                .pointerInput(Unit) {
+                .pointerInput(drawerWidthPx) {
                     detectHorizontalDragGestures(
                         onHorizontalDrag = { change, dragAmount ->
                             val next = (dragOffsetX.value + dragAmount).coerceAtLeast(0f)
@@ -918,50 +920,60 @@ private fun DrawerUpNextPage(state: PlayerUiState, actions: PlayerDrawerActions)
         Text("No other files found in this folder.", fontSize = 13.sp, color = SmoothColors.TextSecondary)
         return
     }
-    state.upNextItems.forEach { item ->
-        val isCurrent = item.uriString == state.uriString
-        val thumbState = androidx.compose.runtime.produceState<Bitmap?>(null, item.uriString) {
-            value = actions.loadThumb(item)
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (isCurrent) SmoothColors.DrawerRowActive else Color.Transparent)
-                .clickable { actions.onPlayQueueItem(item) }
-                .padding(horizontal = 6.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BitmapOrPlaceholder(
-                bitmap = thumbState.value,
-                fallbackIcon = if (item.isVideo) SmoothIcons.Video else SmoothIcons.Audio,
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 460.dp),
+    ) {
+        items(
+            count = state.upNextItems.size,
+            key = { state.upNextItems[it].uriString },
+        ) { index ->
+            val item = state.upNextItems[index]
+            val isCurrent = item.uriString == state.uriString
+            val thumbState = androidx.compose.runtime.produceState<Bitmap?>(null, item.uriString) {
+                value = actions.loadThumb(item)
+            }
+            Row(
                 modifier = Modifier
-                    .width(74.dp)
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(7.dp)),
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.cleanTitle,
-                    fontSize = 13.sp,
-                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isCurrent) SmoothColors.Accent else SmoothColors.TextMain,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (isCurrent) SmoothColors.DrawerRowActive else Color.Transparent)
+                    .clickable { actions.onPlayQueueItem(item) }
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BitmapOrPlaceholder(
+                    bitmap = thumbState.value,
+                    fallbackIcon = if (item.isVideo) SmoothIcons.Video else SmoothIcons.Audio,
+                    modifier = Modifier
+                        .width(74.dp)
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(7.dp)),
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (isCurrent) "Playing now" else MediaFormat.formatDuration(item.durationMs),
-                    fontSize = 11.sp,
-                    color = SmoothColors.TextSecondary,
-                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.cleanTitle,
+                        fontSize = 13.sp,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isCurrent) SmoothColors.Accent else SmoothColors.TextMain,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (isCurrent) "Playing now" else MediaFormat.formatDuration(item.durationMs),
+                        fontSize = 11.sp,
+                        color = SmoothColors.TextSecondary,
+                    )
+                }
+                if (isCurrent) {
+                    Icon(SmoothIcons.Check, null, tint = SmoothColors.Accent, modifier = Modifier.size(18.dp))
+                }
             }
-            if (isCurrent) {
-                Icon(SmoothIcons.Check, null, tint = SmoothColors.Accent, modifier = Modifier.size(18.dp))
-            }
+            ThinDivider()
         }
-        ThinDivider()
     }
 }
 

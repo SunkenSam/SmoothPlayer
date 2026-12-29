@@ -107,14 +107,19 @@ fun DownloadsLibrarySection(
     var libraryMeta by remember {
         mutableStateOf<Map<String, DownloadGroupMeta>>(emptyMap())
     }
-    val needsBackfill = remember(downloadsList) {
-        downloadsList.any {
+    var lastBackfillSig by remember { mutableStateOf("") }
+    val missingIds = remember(downloadsList) {
+        downloadsList.filter {
             it.state == DownloadState.DONE &&
                 (it.groupKey.isBlank() || it.groupTitle.isBlank() || it.backdropPath == null)
-        }
+        }.map { it.fileId }.sorted()
     }
-    LaunchedEffect(index, settings.selectedFolders, needsBackfill) {
-        if (!needsBackfill || index.isEmpty()) return@LaunchedEffect
+    val backfillSig = remember(index.size, settings.selectedFolders.size, missingIds) {
+        "${index.size}:${settings.selectedFolders.size}:${missingIds.joinToString(",")}"
+    }
+    LaunchedEffect(backfillSig) {
+        if (missingIds.isEmpty() || index.isEmpty() || backfillSig == lastBackfillSig) return@LaunchedEffect
+        lastBackfillSig = backfillSig
         val meta = withContext(Dispatchers.Default) {
             val parsed = DriveParser.parse(index, settings.selectedFolders, graph.overrides.all())
             val matches = graph.matcher.matchesFor(parsed.groups)
