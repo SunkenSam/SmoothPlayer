@@ -1,4 +1,6 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF" android:pathData="M42,32 L78,54 L42,76 Z"/>
-    <path android:fillColor="#14B8A6" android:pathData="M30,84 h48 v5 h-48 z"/>
+    <!-- White Pill (locked 2026-12-29): white pill, black play, cyan dot -->
+    <path android:fillColor="#FFFFFF" android:pathData="M30,40 h48 a14,14 0 0,1 0,28 h-48 a14,14 0 0,1 0,-28 z"/>
+    <path android:fillColor="#050505" android:pathData="M49,47 L66,54 L49,61 Z"/>
+    <path android:fillColor="#22D3EE" android:pathData="M54,74 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0"/>
 </vector>

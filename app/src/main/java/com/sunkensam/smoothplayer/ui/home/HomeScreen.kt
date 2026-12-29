@@ -2,9 +2,6 @@ package com.sunkensam.smoothplayer.ui.home
 
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,7 +19,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -64,11 +60,11 @@ import com.sunkensam.smoothplayer.data.MediaItem
 import com.sunkensam.smoothplayer.ui.components.BitmapOrPlaceholder
 import com.sunkensam.smoothplayer.ui.components.MediaActionBottomSheet
 import com.sunkensam.smoothplayer.ui.components.MediaDetailsBottomSheet
-import com.sunkensam.smoothplayer.ui.components.NewFilesBottomSheet
+import com.sunkensam.smoothplayer.ui.components.NotificationCenterBottomSheet
 import com.sunkensam.smoothplayer.ui.components.OpenStreamBottomSheet
 import com.sunkensam.smoothplayer.ui.components.RoundIconAction
 import com.sunkensam.smoothplayer.ui.components.SettingsAndAboutBottomSheet
-import com.sunkensam.smoothplayer.ui.components.SmoothTopBar
+import com.sunkensam.smoothplayer.ui.components.SmoothSideRail
 import com.sunkensam.smoothplayer.ui.components.SortBottomSheet
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
@@ -93,6 +89,10 @@ fun HomeScreen(
     downloadProgress: Float = 0f,
     onOpenDownloads: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
+    onOpenDriveGroup: (String) -> Unit = {},
+    driveScanState: com.sunkensam.smoothplayer.data.drive.DriveScanState =
+        com.sunkensam.smoothplayer.data.drive.DriveScanState(),
+    bellBadge: Boolean = false,
 ) {
     var actionItem by remember { mutableStateOf<MediaItem?>(null) }
     var actionThumb by remember { mutableStateOf<Bitmap?>(null) }
@@ -138,9 +138,9 @@ fun HomeScreen(
         // what overlapped on short/landscape/tablet heights.
         val fontScale = LocalDensity.current.fontScale
         val heroMinHeight = statusBarTop +
-            (if (isWide) 300.dp else 290.dp) * fontScale.coerceIn(1f, 1.3f)
+            (if (isWide) 320.dp else 300.dp) * fontScale.coerceIn(1f, 1.3f)
         val heroHeight = maxOf(
-            (heightDp * if (isWide) 0.40f else 0.46f).coerceIn(260.dp, 460.dp),
+            (heightDp * if (isWide) 0.44f else 0.48f).coerceIn(280.dp, 480.dp),
             heroMinHeight,
         )
 
@@ -187,72 +187,173 @@ fun HomeScreen(
             }
         }
 
+        // TMDB poster/backdrop + episode title/still joined once for all
+        // Drive history entries (hero, Continue Watching, Recent cards),
+        // so Recent no longer falls back to letter placeholders when a
+        // match exists. Falls back to download-record art offline.
+        val driveArtContext = androidx.compose.ui.platform.LocalContext.current
+        var driveArt by remember { mutableStateOf<Map<String, DriveArtInfo>>(emptyMap()) }
+        LaunchedEffect(state.history) {
+            val driveIds = state.history.mapNotNull {
+                com.sunkensam.smoothplayer.data.drive.DriveHistory.fileId(it.uri)
+            }
+            if (driveIds.isEmpty()) {
+                driveArt = emptyMap()
+                return@LaunchedEffect
+            }
+            val graph = com.sunkensam.smoothplayer.data.drive.DriveGraph.get(driveArtContext)
+            val out = mutableMapOf<String, DriveArtInfo>()
+            graph.downloads.downloads.value.forEach { rec ->
+                if (rec.fileId in driveIds) {
+                    out[rec.fileId] = DriveArtInfo(
+                        groupKey = rec.groupKey,
+                        title = rec.groupTitle,
+                        posterPath = rec.posterPath,
+                        backdropPath = rec.backdropPath,
+                        localPosterPath = rec.localPosterPath,
+                        localBackdropPath = rec.localBackdropPath,
+                        isMovie = rec.isMovie,
+                    )
+                }
+            }
+            val index = graph.library.index.value
+            if (index.isNotEmpty()) {
+                val joined = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val parsed = com.sunkensam.smoothplayer.data.drive.DriveParser.parse(
+                        index,
+                        graph.settingsStore.settings.value.selectedFolders,
+                        graph.overrides.all(),
+                    )
+                    val matches = graph.matcher.matchesFor(parsed.groups)
+                    val meta = com.sunkensam.smoothplayer.data.drive
+                        .downloadMetaByFileId(parsed.groups, matches)
+                    driveIds.mapNotNull { fid ->
+                        val m = meta[fid] ?: return@mapNotNull null
+                        val match = matches[m.groupKey]
+                        val ep = if (m.season != null && m.episode != null) {
+                            graph.matcher.episodeMeta(m.groupKey, m.season, m.episode)
+                        } else {
+                            null
+                        }
+                        fid to DriveArtInfo(
+                            groupKey = m.groupKey,
+                            title = m.title,
+                            posterPath = m.posterPath,
+                            backdropPath = m.backdropPath,
+                            rating = match?.rating,
+                            year = match?.year,
+                            overview = match?.overview.orEmpty(),
+                            isMovie = m.isMovie,
+                            episodeTitle = ep?.title.orEmpty(),
+                            episodeStillPath = ep?.stillPath,
+                        )
+                    }.toMap()
+                }
+                joined.forEach { (fid, info) ->
+                    val prev = out[fid]
+                    out[fid] = info.copy(
+                        localPosterPath = prev?.localPosterPath,
+                        localBackdropPath = prev?.localBackdropPath,
+                    )
+                }
+            }
+            // Episode meta also for downloaded records not in the index join.
+            driveIds.forEach { fid ->
+                val info = out[fid] ?: return@forEach
+                if (info.episodeStillPath == null && info.groupKey.isNotBlank()) {
+                    val rec = graph.downloads.downloads.value.firstOrNull { it.fileId == fid }
+                    if (rec?.season != null && rec.episode != null) {
+                        val ep = graph.matcher.episodeMeta(info.groupKey, rec.season, rec.episode)
+                        if (ep != null) {
+                            out[fid] = info.copy(
+                                episodeTitle = ep.title,
+                                episodeStillPath = ep.stillPath,
+                            )
+                        }
+                    }
+                }
+            }
+            driveArt = out
+        }
+
         val showHero = state.selectedTab == HomeTab.HOME &&
             state.folderFilter == null &&
             state.searchQuery.isBlank() &&
             state.hero != null
 
-        com.sunkensam.smoothplayer.ui.components.CollapsingScaffold(
-            resetKey = "${state.selectedTab.name}:${state.folderFilter.orEmpty()}",
-            pinTopBar = state.searchExpanded,
-            topBar = { solid ->
-                HomeHeader(
-                    state = state,
-                    isTablet = isWide,
-                    sidePad = sidePad,
-                    hasHeroBehind = showHero,
-                    solidBackground = solid,
-                    onSelectTab = { viewModel.selectTab(it) },
-                    onToggleSearch = { expanded ->
-                        if (expanded) onOpenSearch()
-                        else viewModel.toggleSearchExpanded(false)
-                    },
-                    onSearchChange = { viewModel.setSearchQuery(it) },
-                    onBellClick = {
-                        showBellSheet = true
-                        viewModel.markNewFilesSeen()
-                    },
-                    onSettingsClick = { showSettingsSheet = true },
-                    activeDownloadCount = activeDownloadCount,
-                    downloadProgress = downloadProgress,
-                    onOpenDownloads = onOpenDownloads,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            bottomBar = if (!isWide) {
-                {
-                    FloatingBottomNav(
-                        selected = state.selectedTab,
-                        onSelect = { viewModel.selectTab(it) },
-                        modifier = Modifier
-                            .navigationBarsPadding()
-                            .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
-                    )
-                }
-            } else null,
-        ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            SmoothSideRail(
+                selectedTab = state.selectedTab,
+                onSelectTab = { viewModel.selectTab(it) },
+                onSearchClick = { onOpenSearch() },
+                onBellClick = {
+                    showBellSheet = true
+                    viewModel.markNewFilesSeen()
+                },
+                onSettingsClick = { showSettingsSheet = true },
+                showBellBadge = bellBadge || state.hasNewFiles,
+                activeDownloadCount = activeDownloadCount,
+                downloadProgress = downloadProgress,
+                onDownloadsClick = onOpenDownloads,
+            )
+            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = if (showHero) 0.dp else statusBarTop + 76.dp,
-                    bottom = if (isWide) 36.dp else 104.dp,
+                    top = statusBarTop + 12.dp,
+                    bottom = 36.dp,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (showHero && state.hero != null) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
+                        val heroArt = com.sunkensam.smoothplayer.data.drive.DriveHistory
+                            .fileId(state.hero.entry.uri)?.let { driveArt[it] }
                         HeroBanner(
                             hero = state.hero,
+                            art = heroArt,
                             height = heroHeight,
                             sidePad = sidePad,
                             isTablet = isTablet,
                             viewModel = viewModel,
                             onResume = { onPlayHistory(state.hero.entry, false) },
                             onToggleWatchLater = { viewModel.toggleWatchLater(state.hero.entry.uri) },
-                            onPlayUpNext = { next -> onPlayItem(next, false) },
+                            onInfo = heroArt?.groupKey?.takeIf { it.isNotBlank() }
+                                ?.let { groupKey -> ({ onOpenDriveGroup(groupKey) }) }
+                                ?: state.hero.matchedItem?.let { matched ->
+                                    ({ detailsItem = matched })
+                                },
                         )
+                    }
+                }
+
+                // Continue Watching: wide landscape cards (Clean Minimal).
+                if (state.selectedTab == HomeTab.HOME && state.folderFilter == null &&
+                    state.searchQuery.isBlank() && state.history.isNotEmpty()
+                ) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "continue_watching") {
+                        Column {
+                            SectionTitleRow("Continue watching", sidePad)
+                            androidx.compose.foundation.lazy.LazyRow(
+                                contentPadding = PaddingValues(horizontal = sidePad),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(state.history.size, key = { i -> "cw:${state.history[i].uri}" }) { i ->
+                                    val entry = state.history[i]
+                                    ContinueWatchingLandscapeCard(
+                                        entry = entry,
+                                        matched = allItems.firstOrNull { it.uriString == entry.uri },
+                                        art = com.sunkensam.smoothplayer.data.drive.DriveHistory
+                                            .fileId(entry.uri)?.let { driveArt[it] },
+                                        viewModel = viewModel,
+                                        onClick = { onPlayHistory(entry, false) },
+                                        modifier = Modifier.width(if (isWide) 340.dp else 280.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -272,14 +373,7 @@ fun HomeScreen(
                 if (state.selectedTab == HomeTab.HOME && state.folderFilter == null && state.searchQuery.isBlank() && recentlyAdded.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "recently_added") {
                         Column {
-                            Text(
-                                text = "Recently added",
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = SmoothColors.TextMain,
-                                modifier = Modifier.padding(horizontal = sidePad).padding(top = 8.dp, bottom = 10.dp),
-                            )
+                            SectionTitleRow("Recently added", sidePad)
                             androidx.compose.foundation.lazy.LazyRow(
                                 contentPadding = PaddingValues(horizontal = sidePad),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -329,8 +423,7 @@ fun HomeScreen(
                                 state.selectedTab == HomeTab.DRIVE -> "Drive"
                                 else -> "Recent"
                             },
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                            fontSize = 23.sp,
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = SmoothColors.TextMain,
                             modifier = Modifier.weight(1f),
@@ -438,6 +531,8 @@ fun HomeScreen(
                             HistoryCard(
                                 entry = entry,
                                 matched = matched,
+                                art = com.sunkensam.smoothplayer.data.drive.DriveHistory
+                                    .fileId(entry.uri)?.let { driveArt[it] },
                                 viewModel = viewModel,
                                 onClick = { onPlayHistory(entry, false) },
                                 onMore = {
@@ -517,6 +612,7 @@ fun HomeScreen(
                     }
                 }
             }
+            }
         }
     }
 
@@ -562,8 +658,10 @@ fun HomeScreen(
     }
 
     if (showBellSheet) {
-        NewFilesBottomSheet(
+        NotificationCenterBottomSheet(
             items = state.newFiles,
+            scanState = driveScanState,
+            onOpenDrive = { viewModel.selectTab(HomeTab.DRIVE) },
             onPlay = { onPlayItem(it, false) },
             onDismiss = { showBellSheet = false },
         )
@@ -593,94 +691,73 @@ fun HomeScreen(
     }
 }
 
+/** TMDB art/meta joined for one Drive history entry (poster, backdrop, episode). */
+private data class DriveArtInfo(
+    val groupKey: String = "",
+    val title: String = "",
+    val posterPath: String? = null,
+    val backdropPath: String? = null,
+    val localPosterPath: String? = null,
+    val localBackdropPath: String? = null,
+    val rating: Double? = null,
+    val year: Int? = null,
+    val overview: String = "",
+    val isMovie: Boolean = false,
+    val episodeTitle: String = "",
+    val episodeStillPath: String? = null,
+)
+
 @Composable
-private fun HomeHeader(
-    state: HomeUiState,
-    isTablet: Boolean,
-    sidePad: Dp,
-    hasHeroBehind: Boolean,
-    solidBackground: Boolean = false,
-    onSelectTab: (HomeTab) -> Unit,
-    onToggleSearch: (Boolean) -> Unit,
-    onSearchChange: (String) -> Unit,
-    onBellClick: () -> Unit,
-    onSettingsClick: () -> Unit,
-    activeDownloadCount: Int = 0,
-    downloadProgress: Float = 0f,
-    onOpenDownloads: () -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    SmoothTopBar(
-        selectedTab = state.selectedTab,
-        isTablet = isTablet,
-        sidePad = sidePad,
-        hasHeroBehind = hasHeroBehind,
-        solidBackground = solidBackground,
-        searchExpanded = state.searchExpanded,
-        searchQuery = state.searchQuery,
-        onSelectTab = onSelectTab,
-        onToggleSearch = onToggleSearch,
-        onSearchChange = onSearchChange,
-        onBellClick = onBellClick,
-        onSettingsClick = onSettingsClick,
-        modifier = modifier,
-        showBellBadge = state.hasNewFiles,
-        activeDownloadCount = activeDownloadCount,
-        downloadProgress = downloadProgress,
-        onDownloadsClick = onOpenDownloads,
-    )
+private fun SectionTitleRow(title: String, sidePad: Dp) {
+    Row(
+        modifier = Modifier.padding(horizontal = sidePad).padding(top = 18.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(18.dp)
+                .clip(CircleShape)
+                .background(SmoothColors.Accent),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = title,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = SmoothColors.TextMain,
+        )
+    }
 }
 
+/**
+ * Clean Minimal hero: the single currently-watching title (no carousel,
+ * no dots), poster card + eyebrow/title/rating/year/type/overview,
+ * white Play pill (Resume behavior), + watch-later and info circles,
+ * progress + white time-left. TMDB episode still/title are used on the
+ * Continue Watching cards below; the hero stays title-level.
+ */
 @Composable
 private fun HeroBanner(
     hero: HeroState,
+    art: DriveArtInfo?,
     height: Dp,
     sidePad: Dp,
     isTablet: Boolean,
     viewModel: HomeViewModel,
     onResume: () -> Unit,
     onToggleWatchLater: () -> Unit,
-    onPlayUpNext: (MediaItem) -> Unit,
+    onInfo: (() -> Unit)?,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     val driveId = remember(hero.entry.uri) {
         com.sunkensam.smoothplayer.data.drive.DriveHistory.fileId(hero.entry.uri)
     }
-    var driveBackdropUrl by remember(driveId) { mutableStateOf<String?>(null) }
-    var driveBackdropLocal by remember(driveId) { mutableStateOf<String?>(null) }
-    var backdrop by remember(hero.entry.uri, hero.entry.positionMs / 30_000L) { mutableStateOf<Bitmap?>(null) }
-    var upNextThumb by remember(hero.upNextItem?.uriString) { mutableStateOf<Bitmap?>(null) }
-
+    var localFrame by remember(hero.entry.uri, hero.entry.positionMs / 30_000L) {
+        mutableStateOf<Bitmap?>(null)
+    }
     LaunchedEffect(hero.entry.uri, hero.entry.positionMs / 30_000L) {
-        if (driveId != null) {
-            backdrop = null
-            val graph = com.sunkensam.smoothplayer.data.drive.DriveGraph.get(context)
-            val rec = graph.downloads.downloads.value.firstOrNull { it.fileId == driveId }
-            var localPath = rec?.localBackdropPath ?: rec?.localPosterPath
-            var remotePath = rec?.backdropPath ?: rec?.posterPath
-            if (remotePath.isNullOrBlank()) {
-                val index = graph.library.index.value
-                if (index.isNotEmpty()) {
-                    val info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        val parsed = com.sunkensam.smoothplayer.data.drive.DriveParser.parse(
-                            index,
-                            graph.settingsStore.settings.value.selectedFolders,
-                            graph.overrides.all(),
-                        )
-                        val matches = graph.matcher.matchesFor(parsed.groups)
-                        val meta = com.sunkensam.smoothplayer.data.drive.downloadMetaByFileId(parsed.groups, matches)
-                        meta[driveId]
-                    }
-                    remotePath = info?.backdropPath ?: info?.posterPath
-                }
-            }
-            driveBackdropLocal = localPath
-            driveBackdropUrl = com.sunkensam.smoothplayer.data.drive.TmdbImages.backdropUrl(remotePath)
-                ?: com.sunkensam.smoothplayer.data.drive.TmdbImages.posterUrl(remotePath)
-        } else {
-            driveBackdropLocal = null
-            driveBackdropUrl = null
-            backdrop = viewModel.loadHeroFrame(
+        if (driveId == null) {
+            localFrame = viewModel.loadHeroFrame(
                 uri = Uri.parse(hero.entry.uri),
                 posMs = hero.entry.positionMs,
                 durMs = hero.entry.durationMs,
@@ -688,32 +765,33 @@ private fun HeroBanner(
             )
         }
     }
-    LaunchedEffect(hero.upNextItem?.uriString) {
-        val next = hero.upNextItem
-        upNextThumb = if (next != null) viewModel.loadCardThumb(next) else null
-    }
+    val title = art?.title?.takeIf { it.isNotBlank() } ?: hero.entry.cleanTitle
+    val posterUrl = com.sunkensam.smoothplayer.data.drive.TmdbImages.posterUrl(art?.posterPath)
+    val backdropUrl = com.sunkensam.smoothplayer.data.drive.TmdbImages.backdropUrl(art?.backdropPath)
+        ?: com.sunkensam.smoothplayer.data.drive.TmdbImages.posterUrl(art?.posterPath)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
+            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
             .clickable(onClick = onResume),
     ) {
         if (driveId != null) {
             com.sunkensam.smoothplayer.ui.drive.TmdbArtwork(
-                url = driveBackdropUrl,
-                localPath = driveBackdropLocal,
-                title = hero.entry.cleanTitle,
+                url = backdropUrl,
+                localPath = art?.localBackdropPath ?: art?.localPosterPath,
+                title = title,
                 modifier = Modifier.fillMaxSize(),
+                alignment = Alignment.TopCenter,
             )
         } else {
             BitmapOrPlaceholder(
-                bitmap = backdrop,
+                bitmap = localFrame,
                 fallbackIcon = SmoothIcons.Video,
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        // Left gradient for text legibility
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -721,13 +799,12 @@ private fun HeroBanner(
                     Brush.horizontalGradient(
                         colorStops = arrayOf(
                             0.0f to SmoothColors.GradientDark,
-                            0.45f to SmoothColors.GradientMid,
-                            0.85f to Color.Transparent,
+                            0.55f to SmoothColors.GradientMid,
+                            0.9f to Color.Transparent,
                         ),
                     ),
                 ),
         )
-        // Bottom gradient blending cleanly into page background
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -735,201 +812,366 @@ private fun HeroBanner(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.0f to Color.Transparent,
-                            0.55f to SmoothColors.HomeBg.copy(alpha = 0.25f),
+                            0.6f to SmoothColors.HomeBg.copy(alpha = 0.25f),
                             1.0f to SmoothColors.HomeBg,
                         ),
                     ),
                 ),
         )
 
-        Column(
+        Row(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(horizontal = sidePad, vertical = 22.dp)
-                .widthIn(max = if (isTablet) 540.dp else 360.dp),
+                .align(Alignment.CenterStart)
+                .padding(horizontal = sidePad, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "CONTINUE WATCHING",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
-                color = SmoothColors.Accent,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = hero.entry.cleanTitle,
-                fontSize = if (isTablet) 40.sp else 28.sp,
-                lineHeight = if (isTablet) 46.sp else 33.sp,
-                fontWeight = FontWeight.Bold,
-                color = SmoothColors.TextMain,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(6.dp))
-            val meta = listOfNotNull(
-                MediaFormat.formatDuration(hero.entry.durationMs).takeIf { it.isNotBlank() },
-                hero.matchedItem?.resolutionLabel,
-                hero.matchedItem?.year,
-                hero.matchedItem?.folderDisplay?.takeIf { it.isNotBlank() },
-            ).joinToString(" • ")
-            if (meta.isNotBlank()) {
-                Text(meta, fontSize = 13.sp, color = SmoothColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Poster card (Drive/TMDB); local titles reuse the hero frame.
+            Box(
+                modifier = Modifier
+                    .width(if (isTablet) 150.dp else 104.dp)
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(SmoothDimens.CardRadius)),
+            ) {
+                if (driveId != null) {
+                    com.sunkensam.smoothplayer.ui.drive.TmdbArtwork(
+                        url = posterUrl,
+                        localPath = art?.localPosterPath,
+                        title = title,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    BitmapOrPlaceholder(
+                        bitmap = localFrame,
+                        fallbackIcon = SmoothIcons.Video,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
-            if (hero.entry.isExternal) {
-                Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.width(if (isTablet) 28.dp else 16.dp))
+            Column(modifier = Modifier.widthIn(max = if (isTablet) 560.dp else 380.dp)) {
                 Text(
-                    text = "Opened from another app — reopen there if link expired",
+                    text = "CONTINUE WATCHING",
                     fontSize = 11.sp,
-                    color = SmoothColors.Accent.copy(alpha = 0.9f),
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.4.sp,
+                    color = SmoothColors.Accent,
                 )
-            }
-            Spacer(Modifier.height(14.dp))
-            // Thin 4dp progress bar + time left (B3 fixed!)
-            if (hero.entry.durationMs > 0L) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.widthIn(max = 360.dp),
-                ) {
-                    Box(
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = title,
+                    fontSize = if (isTablet) 42.sp else 28.sp,
+                    lineHeight = if (isTablet) 48.sp else 33.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SmoothColors.TextMain,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val rating = art?.rating?.takeIf { it > 0.0 }
+                val year = art?.year?.toString() ?: hero.matchedItem?.year
+                if (rating != null || year != null || driveId != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (rating != null) {
+                            Text(
+                                text = "★ " + String.format(java.util.Locale.US, "%.1f", rating),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SmoothColors.Accent,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        if (year != null) {
+                            Text(year, fontSize = 13.sp, color = SmoothColors.TextSecondary)
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        if (driveId != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .border(1.dp, SmoothColors.Outline, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = if (art?.isMovie == true) "Movie" else "Series",
+                                    fontSize = 11.sp,
+                                    color = SmoothColors.TextSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+                val overview = art?.overview?.takeIf { it.isNotBlank() }
+                if (overview != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = overview,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = SmoothColors.TextSecondary,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    val meta = listOfNotNull(
+                        art?.episodeTitle?.takeIf { it.isNotBlank() },
+                        MediaFormat.formatDuration(hero.entry.durationMs).takeIf { it.isNotBlank() },
+                        hero.matchedItem?.resolutionLabel,
+                        hero.matchedItem?.folderDisplay?.takeIf { it.isNotBlank() },
+                    ).joinToString(" • ")
+                    if (meta.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            meta,
+                            fontSize = 13.sp,
+                            color = SmoothColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (hero.entry.isExternal) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Opened from another app — reopen there if link expired",
+                        fontSize = 11.sp,
+                        color = SmoothColors.Accent.copy(alpha = 0.9f),
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(4.dp)
+                            .height(46.dp)
                             .clip(CircleShape)
-                            .background(SmoothColors.TrackBg),
+                            .background(Color.White)
+                            .clickable(onClick = onResume)
+                            .padding(horizontal = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(hero.entry.progressFraction)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(SmoothColors.Accent),
+                        Icon(
+                            SmoothIcons.Play,
+                            contentDescription = null,
+                            tint = Color.Black,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (hero.entry.finished) "Watch again" else "Play",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Black,
                         )
                     }
                     Spacer(Modifier.width(10.dp))
-                    val label = if (hero.entry.finished) "Finished"
-                    else "${MediaFormat.formatDuration(hero.entry.remainingMs)} left"
-                    Text(label, fontSize = 12.sp, color = SmoothColors.TextSecondary, fontWeight = FontWeight.Medium)
-                }
-                Spacer(Modifier.height(16.dp))
-            }
-            // Round orange play circle + Resume label + round + Watch Later button
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(onClick = onResume)
-                        .padding(end = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(46.dp)
                             .clip(CircleShape)
-                            .background(SmoothColors.Accent),
+                            .background(
+                                if (hero.isWatchLater) SmoothColors.AccentSoft
+                                else SmoothColors.GlassFill,
+                            )
+                            .border(
+                                1.dp,
+                                if (hero.isWatchLater) SmoothColors.Accent else SmoothColors.Outline,
+                                CircleShape,
+                            )
+                            .clickable(onClick = onToggleWatchLater),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(SmoothIcons.Play, "Resume", tint = SmoothColors.OnAccent, modifier = Modifier.size(26.dp))
+                        Icon(
+                            imageVector = if (hero.isWatchLater) {
+                                SmoothIcons.BookmarkFilled
+                            } else {
+                                SmoothIcons.Plus
+                            },
+                            contentDescription = if (hero.isWatchLater) "Saved" else "Watch later",
+                            tint = if (hero.isWatchLater) SmoothColors.Accent else SmoothColors.TextMain,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = if (hero.entry.finished) "Watch again" else "Resume",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SmoothColors.TextMain,
-                    )
+                    if (onInfo != null) {
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(SmoothColors.GlassFill)
+                                .border(1.dp, SmoothColors.Outline, CircleShape)
+                                .clickable(onClick = onInfo),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                SmoothIcons.Info,
+                                contentDescription = "Details",
+                                tint = SmoothColors.TextMain,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 }
-                Spacer(Modifier.width(12.dp))
-                Row(
-                    modifier = Modifier
-                        .height(44.dp)
-                        .clip(CircleShape)
-                        .background(if (hero.isWatchLater) SmoothColors.AccentSoft else SmoothColors.GlassFill)
-                        .border(1.dp, if (hero.isWatchLater) SmoothColors.Accent else SmoothColors.Outline, CircleShape)
-                        .clickable(onClick = onToggleWatchLater)
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = if (hero.isWatchLater) SmoothIcons.BookmarkFilled else SmoothIcons.Bookmark,
-                        contentDescription = "Watch later",
-                        tint = if (hero.isWatchLater) SmoothColors.Accent else SmoothColors.TextMain,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
+                if (hero.entry.durationMs > 0L) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.widthIn(max = 420.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(SmoothColors.TrackBg),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(hero.entry.progressFraction)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(SmoothColors.Accent),
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = if (hero.entry.finished) {
+                                "Finished"
+                            } else {
+                                "${MediaFormat.formatDuration(hero.entry.remainingMs)} left"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = SmoothColors.Accent,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Wide landscape Continue Watching card: TMDB episode still + episode
+ * title when matched, backdrop/poster + filename title as fallback,
+ * white time-left and progress bar along the bottom.
+ */
+@Composable
+private fun ContinueWatchingLandscapeCard(
+    entry: HistoryEntry,
+    matched: MediaItem?,
+    art: DriveArtInfo?,
+    viewModel: HomeViewModel,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val driveId = remember(entry.uri) {
+        com.sunkensam.smoothplayer.data.drive.DriveHistory.fileId(entry.uri)
+    }
+    var thumb by remember(entry.uri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(entry.uri) {
+        if (driveId == null) {
+            thumb = if (matched != null) viewModel.loadCardThumb(matched)
+            else viewModel.loadHeroFrame(Uri.parse(entry.uri), entry.positionMs, entry.durationMs, true)
+        }
+    }
+    val epTag = remember(entry.title, entry.folder) {
+        Regex("""(?i)S(\d{1,2})\s*E(\d{1,3})""").find("${entry.folder} ${entry.title}")
+            ?.let { "S${it.groupValues[1].padStart(2, '0')}:E${it.groupValues[2].padStart(2, '0')}" }
+    }
+    val title = art?.title?.takeIf { it.isNotBlank() } ?: entry.cleanTitle
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
+            .background(SmoothColors.Card)
+            .clickable(onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f),
+        ) {
+            if (driveId != null) {
+                com.sunkensam.smoothplayer.ui.drive.TmdbArtwork(
+                    url = com.sunkensam.smoothplayer.data.drive.TmdbImages.stillUrl(art?.episodeStillPath)
+                        ?: com.sunkensam.smoothplayer.data.drive.TmdbImages.backdropUrl(art?.backdropPath)
+                        ?: com.sunkensam.smoothplayer.data.drive.TmdbImages.posterUrl(art?.posterPath),
+                    localPath = art?.localBackdropPath ?: art?.localPosterPath,
+                    title = title,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                BitmapOrPlaceholder(
+                    bitmap = thumb,
+                    fallbackIcon = SmoothIcons.Video,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, SmoothColors.GradientDark),
+                        ),
+                    ),
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SmoothColors.TextMain,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val episodeLine = listOfNotNull(
+                        epTag,
+                        art?.episodeTitle?.takeIf { it.isNotBlank() },
+                    ).joinToString("  ")
+                    if (episodeLine.isNotBlank()) {
+                        Text(
+                            text = episodeLine,
+                            fontSize = 12.sp,
+                            color = SmoothColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                    }
                     Text(
-                        text = if (hero.isWatchLater) "Saved" else "Watch later",
+                        text = when {
+                            entry.finished -> "Watched"
+                            entry.durationMs > 0L ->
+                                "${MediaFormat.formatDuration(entry.remainingMs)} left"
+                            else -> "Started"
+                        },
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (hero.isWatchLater) SmoothColors.Accent else SmoothColors.TextMain,
+                        fontWeight = FontWeight.Medium,
+                        color = SmoothColors.Accent,
                         maxLines = 1,
                     )
                 }
             }
-        }
-
-        // Glass Up Next card on tablet (Plan 2A / 4.6)
-        val upNext = hero.upNextItem
-        if (isTablet && upNext != null) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = sidePad, bottom = 24.dp)
-                    .width(290.dp)
-                    .clip(RoundedCornerShape(SmoothDimens.GlassRadius))
-                    .background(SmoothColors.GlassFill)
-                    .border(1.dp, SmoothColors.GlassBorder, RoundedCornerShape(SmoothDimens.GlassRadius))
-                    .clickable { onPlayUpNext(upNext) }
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            if (entry.durationMs > 0L && !entry.finished) {
                 Box(
                     modifier = Modifier
-                        .width(104.dp)
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(10.dp)),
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(SmoothColors.TrackBg),
                 ) {
-                    BitmapOrPlaceholder(
-                        bitmap = upNextThumb,
-                        fallbackIcon = if (upNext.isVideo) SmoothIcons.Video else SmoothIcons.Audio,
-                        modifier = Modifier.fillMaxSize(),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(entry.progressFraction)
+                            .height(3.dp)
+                            .background(SmoothColors.Accent),
                     )
-                    val dur = MediaFormat.formatDuration(upNext.durationMs)
-                    if (dur.isNotBlank()) {
-                        Text(
-                            text = dur,
-                            fontSize = 10.sp,
-                            color = SmoothColors.TextMain,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(4.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(SmoothColors.BadgeBg)
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("UP NEXT", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = SmoothColors.Accent)
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = upNext.cleanTitle,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SmoothColors.TextMain,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(SmoothColors.Accent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(SmoothIcons.Play, "Play next", tint = SmoothColors.TextMain, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -1115,7 +1357,7 @@ private fun FolderCard(
                     .background(SmoothColors.BadgeBg)
                     .padding(horizontal = 7.dp, vertical = 3.dp),
             ) {
-                Text("${folder.itemCount} items", fontSize = 11.sp, color = SmoothColors.TextMain, fontWeight = FontWeight.Medium)
+                Text(if (folder.itemCount == 1) "1 item" else "${folder.itemCount} items", fontSize = 11.sp, color = SmoothColors.TextMain, fontWeight = FontWeight.Medium)
             }
             Icon(
                 imageVector = SmoothIcons.Folder,
@@ -1131,7 +1373,7 @@ private fun FolderCard(
             Spacer(Modifier.height(3.dp))
             Text(
                 text = listOfNotNull(
-                    "${folder.videoCount} videos".takeIf { folder.videoCount > 0 },
+                    (if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos").takeIf { folder.videoCount > 0 },
                     "${folder.audioCount} audio".takeIf { folder.audioCount > 0 },
                 ).joinToString(" • "),
                 fontSize = 12.sp,
@@ -1206,6 +1448,7 @@ private fun CompactAudioRow(
 private fun HistoryCard(
     entry: HistoryEntry,
     matched: MediaItem?,
+    art: DriveArtInfo? = null,
     viewModel: HomeViewModel,
     onClick: () -> Unit,
     onMore: () -> Unit,
@@ -1247,9 +1490,12 @@ private fun HistoryCard(
         ) {
             if (isDrive) {
                 com.sunkensam.smoothplayer.ui.drive.TmdbArtwork(
-                    url = driveRemotePoster,
-                    localPath = driveLocalPoster,
-                    title = entry.cleanTitle,
+                    url = com.sunkensam.smoothplayer.data.drive.TmdbImages.stillUrl(art?.episodeStillPath)
+                        ?: com.sunkensam.smoothplayer.data.drive.TmdbImages.backdropUrl(art?.backdropPath)
+                        ?: com.sunkensam.smoothplayer.data.drive.TmdbImages.posterUrl(art?.posterPath)
+                        ?: driveRemotePoster,
+                    localPath = art?.localBackdropPath ?: art?.localPosterPath ?: driveLocalPoster,
+                    title = art?.title?.takeIf { it.isNotBlank() } ?: entry.cleanTitle,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -1304,7 +1550,12 @@ private fun HistoryCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (epTag != null) "$epTag · ${entry.cleanTitle}" else entry.cleanTitle,
+                    text = listOfNotNull(
+                        epTag,
+                        art?.episodeTitle?.takeIf { it.isNotBlank() }
+                            ?: art?.title?.takeIf { it.isNotBlank() }
+                            ?: entry.cleanTitle,
+                    ).joinToString(" · "),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = SmoothColors.TextMain,
@@ -1321,7 +1572,9 @@ private fun HistoryCard(
                         else -> "Started"
                     },
                     fontSize = 12.sp,
-                    color = SmoothColors.TextSecondary,
+                    fontWeight = FontWeight.Medium,
+                    color = if (!entry.finished && entry.positionMs > 0L) SmoothColors.Accent
+                    else SmoothColors.TextSecondary,
                     maxLines = 1,
                 )
             }
@@ -1333,56 +1586,6 @@ private fun HistoryCard(
                     tint = SmoothColors.TextSecondary,
                     size = 34.dp,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FloatingBottomNav(
-    selected: HomeTab,
-    onSelect: (HomeTab) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val items = listOf(
-        Triple(HomeTab.HOME, "Home", SmoothIcons.Home),
-        Triple(HomeTab.VIDEOS, "Videos", SmoothIcons.Video),
-        Triple(HomeTab.AUDIO, "Audio", SmoothIcons.Audio),
-        Triple(HomeTab.FOLDERS, "Folders", SmoothIcons.Folder),
-        Triple(HomeTab.RECENT, "Recent", SmoothIcons.History),
-        Triple(HomeTab.DRIVE, "Drive", SmoothIcons.Cloud),
-    )
-    Row(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(SmoothColors.NavPillBg)
-            .border(1.dp, SmoothColors.GlassBorder, CircleShape)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items.forEach { (tab, label, icon) ->
-            val active = selected == tab
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (active) SmoothColors.AccentSoft else Color.Transparent)
-                    .clickable { onSelect(tab) }
-                    .padding(horizontal = if (active) 14.dp else 11.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = if (active) SmoothColors.Accent else SmoothColors.TextSecondary,
-                    modifier = Modifier.size(20.dp),
-                )
-                AnimatedVisibility(visible = active, enter = fadeIn(), exit = fadeOut()) {
-                    Row {
-                        Spacer(Modifier.width(6.dp))
-                        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SmoothColors.Accent, maxLines = 1)
-                    }
-                }
             }
         }
     }

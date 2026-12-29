@@ -19,12 +19,11 @@ import java.net.URLEncoder
  * ever called — titles not in the user's selected Drive folders do not
  * exist in this app.
  *
- * Scope (locked by Rahul, 2026-12-28): TMDB is used only for the title
- * cover/backdrop and season-level grouping. Episode titles, stills,
- * overviews, ratings and air dates are never read from TMDB — episode
- * listing comes from the Drive folders/filenames. The season endpoint
- * response's episode array is therefore not parsed beyond its length
- * (season episode count).
+ * Scope (Rahul, 2026-12-29, reversing the 2026-12-28 title/season-only
+ * rule): TMDB provides title cover/backdrop, season grouping AND episode
+ * titles/stills/overviews/ratings/air dates for episodes that exist as
+ * Drive files. Playable rows always come from Drive; TMDB never creates
+ * rows for missing episodes.
  *
  * The read-access token comes from Asterion's encrypted SecureStore via
  * [tokenProvider]; it is sent as a Bearer header and never logged. Crash
@@ -88,7 +87,7 @@ class TmdbClient(
         }
     }
 
-    /** Season-level metadata only for one season of a matched show. */
+    /** Season metadata incl. episode titles/stills for one season. */
     suspend fun season(
         groupKey: String,
         tmdbId: Int,
@@ -251,9 +250,26 @@ class TmdbClient(
         tmdbId: Int,
         seasonNumber: Int,
     ): TmdbSeasonMeta {
-        // Season-level fields only. The episodes array is deliberately not
-        // parsed (locked scope: no TMDB episode data); only its length is
-        // kept as the season's episode count for grouping display.
+        val episodes = mutableListOf<TmdbEpisodeMeta>()
+        json.optJSONArray("episodes")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val number = o.optInt("episode_number", 0)
+                if (number <= 0) continue
+                episodes += TmdbEpisodeMeta(
+                    groupKey = groupKey,
+                    tmdbId = tmdbId,
+                    seasonNumber = o.optInt("season_number", seasonNumber),
+                    episodeNumber = number,
+                    title = o.optString("name"),
+                    stillPath = o.optStringOrNull("still_path"),
+                    overview = o.optString("overview"),
+                    rating = o.optDoubleOrNull("vote_average"),
+                    airDate = o.optStringOrNull("air_date"),
+                    runtimeMinutes = o.optInt("runtime", 0).takeIf { it > 0 },
+                )
+            }
+        }
         return TmdbSeasonMeta(
             groupKey = groupKey,
             tmdbId = tmdbId,
@@ -262,8 +278,9 @@ class TmdbClient(
             overview = json.optString("overview"),
             posterPath = json.optStringOrNull("poster_path"),
             airDate = json.optStringOrNull("air_date"),
-            episodeCount = json.optJSONArray("episodes")?.length() ?: 0,
+            episodeCount = episodes.size,
             fetchedAtMs = System.currentTimeMillis(),
+            episodes = episodes,
         )
     }
 
@@ -284,6 +301,7 @@ object TmdbImages {
 
     fun posterUrl(path: String?): String? = url(path, "w500")
     fun backdropUrl(path: String?): String? = url(path, "w1280")
+    fun stillUrl(path: String?): String? = url(path, "w500")
 
     private fun url(path: String?, size: String): String? {
         if (path.isNullOrBlank()) return null

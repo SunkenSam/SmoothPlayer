@@ -65,7 +65,7 @@ import com.sunkensam.smoothplayer.data.drive.DownloadState
 import com.sunkensam.smoothplayer.data.drive.DriveGraph
 import com.sunkensam.smoothplayer.data.drive.DriveParser
 import com.sunkensam.smoothplayer.data.drive.downloadMetaByFileId
-import com.sunkensam.smoothplayer.ui.components.NewFilesBottomSheet
+import com.sunkensam.smoothplayer.ui.components.NotificationCenterBottomSheet
 import com.sunkensam.smoothplayer.ui.drive.DownloadsScreen
 import com.sunkensam.smoothplayer.ui.drive.DriveHostScreen
 import com.sunkensam.smoothplayer.ui.home.AppRoute
@@ -148,6 +148,12 @@ class MainActivity : ComponentActivity() {
                 val graph = remember { DriveGraph.get(this@MainActivity) }
                 val downloadsList by graph.downloads.downloads.collectAsStateWithLifecycle()
                 val driveIndex by graph.library.index.collectAsStateWithLifecycle()
+                val driveScanState by graph.library.scanState.collectAsStateWithLifecycle()
+                val driveScanning = driveScanState.phase ==
+                    com.sunkensam.smoothplayer.data.drive.DriveScanPhase.SCANNING
+                val bellBadge = state.hasNewFiles || driveScanning ||
+                    driveScanState.phase ==
+                    com.sunkensam.smoothplayer.data.drive.DriveScanPhase.ERROR
                 val driveSettings by graph.settingsStore.settings.collectAsStateWithLifecycle()
                 val app = remember { application as SmoothPlayerApp }
                 val watchStates by app.watchStateStore.states.collectAsStateWithLifecycle()
@@ -185,8 +191,8 @@ class MainActivity : ComponentActivity() {
                 val notificationPermissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
                 ) { }
-                LaunchedEffect(activeDownloadCount > 0) {
-                    if (activeDownloadCount > 0 && !askedNotificationPermission &&
+                LaunchedEffect(activeDownloadCount > 0, driveScanning) {
+                    if ((activeDownloadCount > 0 || driveScanning) && !askedNotificationPermission &&
                         Build.VERSION.SDK_INT >= 33 &&
                         ContextCompat.checkSelfPermission(
                             this@MainActivity,
@@ -323,6 +329,17 @@ class MainActivity : ComponentActivity() {
                                 onDelete = { graph.downloads.delete(it) },
                                 onDeleteMany = { graph.downloads.deleteMany(it) },
                                 onOpenStorage = { viewModel.navigate(AppRoute.StorageManager) },
+                                selectedTab = state.selectedTab,
+                                onSelectTab = { viewModel.selectTab(it) },
+                                onSearchClick = { viewModel.navigate(AppRoute.Search) },
+                                onBellClick = {
+                                    showDriveBellSheet = true
+                                    viewModel.markNewFilesSeen()
+                                },
+                                onSettingsClick = { viewModel.navigate(AppRoute.DriveSettings) },
+                                showBellBadge = bellBadge,
+                                activeDownloadCount = activeDownloadCount,
+                                downloadProgress = downloadProgress,
                             )
                         }
                         currentRoute == AppRoute.Tab(HomeTab.DRIVE) ||
@@ -339,7 +356,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onSelectTab = { viewModel.selectTab(it) },
                                 onOpenDownloads = { viewModel.openDownloads() },
-                                showBellBadge = state.hasNewFiles,
+                                showBellBadge = bellBadge,
                                 onBellClick = {
                                     showDriveBellSheet = true
                                     viewModel.markNewFilesSeen()
@@ -387,13 +404,20 @@ class MainActivity : ComponentActivity() {
                             downloadProgress = downloadProgress,
                             onOpenDownloads = { viewModel.openDownloads() },
                             onOpenSearch = { viewModel.navigate(AppRoute.Search) },
+                            onOpenDriveGroup = { groupKey ->
+                                viewModel.navigate(AppRoute.DriveDetail(groupKey))
+                            },
+                            driveScanState = driveScanState,
+                            bellBadge = bellBadge,
                         )
                     }
                 }
 
                 if (showDriveBellSheet) {
-                    NewFilesBottomSheet(
+                    NotificationCenterBottomSheet(
                         items = state.newFiles,
+                        scanState = driveScanState,
+                        onOpenDrive = { viewModel.selectTab(HomeTab.DRIVE) },
                         onPlay = { item ->
                             showDriveBellSheet = false
                             launchPlayer(
@@ -498,6 +522,16 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.getBooleanExtra(
+                com.sunkensam.smoothplayer.data.drive.DriveScanNotification.EXTRA_OPEN_DRIVE, false,
+            )
+        ) {
+            intent.removeExtra(
+                com.sunkensam.smoothplayer.data.drive.DriveScanNotification.EXTRA_OPEN_DRIVE,
+            )
+            viewModel.selectTab(HomeTab.DRIVE)
+            return
+        }
         if (intent.getBooleanExtra(DownloadService.EXTRA_OPEN_DOWNLOADS, false)) {
             intent.removeExtra(DownloadService.EXTRA_OPEN_DOWNLOADS)
             viewModel.openDownloads()

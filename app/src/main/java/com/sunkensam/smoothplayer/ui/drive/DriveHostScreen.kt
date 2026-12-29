@@ -321,6 +321,9 @@ fun DriveHostScreen(
                 onBellClick = onBellClick,
                 activeDownloadCount = activeDownloadCount,
                 downloadProgress = downloadProgress,
+                episodeMeta = { groupKey, season, episode ->
+                    graph.matcher.episodeMeta(groupKey, season, episode)
+                },
             )
         }
     }

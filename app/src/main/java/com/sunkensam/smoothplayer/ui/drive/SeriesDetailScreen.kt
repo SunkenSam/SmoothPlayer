@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +55,7 @@ import com.sunkensam.smoothplayer.data.drive.DriveFileItem
 import com.sunkensam.smoothplayer.data.drive.DriveHistoryEntry
 import com.sunkensam.smoothplayer.data.drive.EpisodeSlot
 import com.sunkensam.smoothplayer.data.drive.ShowTitleGroup
+import com.sunkensam.smoothplayer.data.drive.TmdbEpisodeMeta
 import com.sunkensam.smoothplayer.data.drive.TmdbSeasonMeta
 import com.sunkensam.smoothplayer.data.drive.TmdbImages
 import com.sunkensam.smoothplayer.data.drive.TmdbMatch
@@ -90,8 +93,8 @@ private fun rememberSeason(context: Context, groupKey: String, season: Int) {
 fun SeriesDetailScreen(
     group: ShowTitleGroup,
     match: TmdbMatch?,
-    // Season-level TMDB metadata only (locked scope): episode listing,
-    // titles and rows come from Drive folders/filenames, never TMDB.
+    // Season + episode TMDB metadata (re-added 2026-12-29): rows are the
+    // Drive files; TMDB supplies episode title/still when matched.
     seasonMeta: Map<Int, TmdbSeasonMeta> = emptyMap(),
     filesById: Map<String, DriveFileItem>,
     downloads: Map<String, DownloadRecord>,
@@ -163,7 +166,7 @@ fun SeriesDetailScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(240.dp),
+                        .height(132.dp), // Compact List header
                 ) {
                     TmdbArtwork(
                         url = TmdbImages.backdropUrl(match?.backdropPath)
@@ -197,7 +200,7 @@ fun SeriesDetailScreen(
                             url = TmdbImages.posterUrl(match?.posterPath),
                             title = title,
                             modifier = Modifier
-                                .width(92.dp)
+                                .width(64.dp)
                                 .aspectRatio(2f / 3f)
                                 .clip(RoundedCornerShape(SmoothDimens.CardRadius)),
                         )
@@ -206,7 +209,7 @@ fun SeriesDetailScreen(
                             Text(
                                 text = title,
                                 color = SmoothColors.TextMain,
-                                fontSize = 24.sp,
+                                fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                             Spacer(Modifier.height(6.dp))
@@ -237,8 +240,10 @@ fun SeriesDetailScreen(
                         Text(
                             text = overview,
                             color = SmoothColors.TextSecondary,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Spacer(Modifier.height(SmoothDimens.SpaceLg))
@@ -405,22 +410,41 @@ fun SeriesDetailScreen(
 
         when (tab) {
             SeriesTab.EPISODES -> {
-                if (group.seasonNumbers.size > 1 || episodeNumbers.isNotEmpty()) {
+                if (group.seasonNumbers.isNotEmpty()) {
                     item(key = "seasons") {
-                        Row(
-                            modifier = Modifier
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = SmoothDimens.SpaceLg),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            group.seasonNumbers.forEach { number ->
-                                SmoothChip(
-                                    label = seasonMeta[number]?.name
-                                        ?.takeIf { it.isNotBlank() }
-                                        ?: if (number == 0) "Specials" else "Season $number",
-                                    selected = season == number,
-                                    onClick = { selectSeason(number) },
-                                )
+                        // Season dropdown pill (Compact List, 2026-12-29);
+                        // opens on the remembered season.
+                        var seasonMenuOpen by remember { mutableStateOf(false) }
+                        Box(modifier = Modifier.padding(horizontal = SmoothDimens.SpaceLg)) {
+                            SmoothChip(
+                                label = (seasonMeta[season]?.name
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: if (season == 0) "Specials" else "Season $season") + "  ▾",
+                                selected = true,
+                                onClick = { seasonMenuOpen = true },
+                            )
+                            DropdownMenu(
+                                expanded = seasonMenuOpen,
+                                onDismissRequest = { seasonMenuOpen = false },
+                            ) {
+                                group.seasonNumbers.forEach { number ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                seasonMeta[number]?.name
+                                                    ?.takeIf { it.isNotBlank() }
+                                                    ?: if (number == 0) "Specials"
+                                                    else "Season $number",
+                                                color = if (season == number) SmoothColors.Accent
+                                                else SmoothColors.TextMain,
+                                            )
+                                        },
+                                        onClick = {
+                                            selectSeason(number)
+                                            seasonMenuOpen = false
+                                        },
+                                    )
+                                }
                             }
                         }
                         currentSeasonMeta?.overview?.takeIf { it.isNotBlank() }?.let { overview ->
@@ -429,6 +453,8 @@ fun SeriesDetailScreen(
                                 color = SmoothColors.TextSecondary,
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(
                                     horizontal = SmoothDimens.SpaceLg,
                                     vertical = SmoothDimens.SpaceSm,
@@ -438,7 +464,7 @@ fun SeriesDetailScreen(
                         Spacer(Modifier.height(SmoothDimens.SpaceMd))
                     }
                 }
-                if (episodeNumbers.isEmpty()) {
+                if (episodeNumbers.isEmpty())                if (episodeNumbers.isEmpty()) {
                     item(key = "no-episodes") {
                         Text(
                             text = "No episodes found in the selected folders for this season.",
@@ -452,6 +478,7 @@ fun SeriesDetailScreen(
                     Box(modifier = Modifier.padding(horizontal = SmoothDimens.SpaceLg)) {
                             EpisodeRow(
                                 slot = slot,
+                                episodeMeta = currentSeasonMeta?.episode(slot.episode),
                                 posterPath = currentSeasonMeta?.posterPath ?: match?.posterPath,
                                 file = filesById[slot.primaryFileId],
                                 download = downloads[slot.primaryFileId],
@@ -559,6 +586,7 @@ fun SeriesDetailScreen(
 @Composable
 private fun EpisodeRow(
     slot: EpisodeSlot,
+    episodeMeta: TmdbEpisodeMeta?,
     posterPath: String?,
     file: DriveFileItem?,
     download: DownloadRecord?,
@@ -568,26 +596,28 @@ private fun EpisodeRow(
     onToggleWatched: (Boolean) -> Unit,
 ) {
     val watched = history?.finished == true
-    // Episode title from the Drive filename only (locked TMDB scope).
-    val episodeTitle = file?.name?.substringBeforeLast('.')
-        ?.takeIf { it.isNotBlank() }
+    // TMDB episode title when matched, Drive filename as fallback.
+    val episodeTitle = episodeMeta?.title?.takeIf { it.isNotBlank() }
+        ?: file?.name?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
         ?: "Episode ${slot.episode}"
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 10.dp)
+            .padding(bottom = 6.dp)
             .clip(RoundedCornerShape(SmoothDimens.CardRadius))
             .background(SmoothColors.Card)
             .clickable(onClick = onPlay)
-            .padding(12.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
+            // Episode still (16:9) when TMDB has one, season poster else.
             TmdbArtwork(
-                url = TmdbImages.posterUrl(posterPath),
+                url = TmdbImages.stillUrl(episodeMeta?.stillPath)
+                    ?: TmdbImages.posterUrl(posterPath),
                 title = episodeTitle,
                 modifier = Modifier
-                    .width(64.dp)
-                    .aspectRatio(2f / 3f)
+                    .width(96.dp)
+                    .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(10.dp)),
             )
             Spacer(Modifier.width(12.dp))
@@ -602,8 +632,11 @@ private fun EpisodeRow(
                 )
                 val metaLine = driveMetaLine(
                     listOf(
+                        episodeMeta?.airDate?.takeIf { it.isNotBlank() },
+                        driveRatingText(episodeMeta?.rating)?.let { "TMDB $it" },
                         file?.durationMs?.takeIf { it > 0L }
-                            ?.let { MediaFormat.formatDuration(it) },
+                            ?.let { MediaFormat.formatDuration(it) }
+                            ?: driveRuntimeText(episodeMeta?.runtimeMinutes),
                         file?.sizeBytes?.takeIf { it > 0L }
                             ?.let { MediaFormat.formatSize(it) },
                         if (download?.isDownloaded == true) "Downloaded" else null,
@@ -612,6 +645,17 @@ private fun EpisodeRow(
                 if (metaLine.isNotBlank()) {
                     Spacer(Modifier.height(3.dp))
                     Text(metaLine, color = SmoothColors.TextSecondary, fontSize = 12.sp)
+                }
+                episodeMeta?.overview?.takeIf { it.isNotBlank() }?.let { overview ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = overview,
+                        color = SmoothColors.TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 if (slot.variantFileIds.isNotEmpty()) {
                     Spacer(Modifier.height(5.dp))

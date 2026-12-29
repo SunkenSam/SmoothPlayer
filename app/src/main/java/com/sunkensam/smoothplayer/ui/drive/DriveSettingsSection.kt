@@ -60,8 +60,13 @@ import java.util.Locale
  * DriveGraph. Folder-picker navigation is supplied by the Drive tab
  * wiring; until then Choose is inert here.
  */
+enum class DriveSettingsPart { ALL, DRIVE_TMDB, DOWNLOADS }
+
 @Composable
-fun DriveSettingsSection(onOpenFolderPicker: () -> Unit = {}) {
+fun DriveSettingsSection(
+    onOpenFolderPicker: () -> Unit = {},
+    part: DriveSettingsPart = DriveSettingsPart.ALL,
+) {
     val context = LocalContext.current
     val graph = remember { DriveGraph.get(context) }
     val settings by graph.settingsStore.settings.collectAsStateWithLifecycle()
@@ -69,6 +74,7 @@ fun DriveSettingsSection(onOpenFolderPicker: () -> Unit = {}) {
     val scan by graph.library.scanState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     DriveSettingsSectionContent(
+        part = part,
         settings = settings,
         authState = auth,
         lastScanAtMs = scan.lastScanAtMs,
@@ -101,6 +107,7 @@ fun DriveSettingsSection(onOpenFolderPicker: () -> Unit = {}) {
  */
 @Composable
 fun DriveSettingsSectionContent(
+    part: DriveSettingsPart = DriveSettingsPart.ALL,
     settings: DriveSettings,
     authState: DriveAuthState,
     lastScanAtMs: Long = 0L,
@@ -121,6 +128,7 @@ fun DriveSettingsSectionContent(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(SmoothDimens.SpaceMd),
     ) {
+        if (part != DriveSettingsPart.DOWNLOADS) {
         DriveSectionTitle("Google Drive")
         SettingsCard {
             AuthStateContent(
@@ -190,6 +198,8 @@ fun DriveSettingsSectionContent(
             )
         }
 
+        }
+        if (part != DriveSettingsPart.DRIVE_TMDB) {
         DriveSectionTitle("Downloads")
         SettingsCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -269,6 +279,8 @@ fun DriveSettingsSectionContent(
             )
         }
 
+        }
+        if (part != DriveSettingsPart.DOWNLOADS) {
         val ctx = LocalContext.current
         val app = remember(ctx) { ctx.applicationContext as com.sunkensam.smoothplayer.SmoothPlayerApp }
         val appSettings by app.settingsStore.settings.collectAsStateWithLifecycle()
@@ -324,6 +336,7 @@ fun DriveSettingsSectionContent(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+        }
         }
     }
 }

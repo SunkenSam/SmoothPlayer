@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,7 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sunkensam.smoothplayer.data.drive.DriveFolderNode
-import com.sunkensam.smoothplayer.data.drive.DriveScanPhase
 import com.sunkensam.smoothplayer.data.drive.DriveScanState
 import com.sunkensam.smoothplayer.data.drive.SelectedFolder
 import com.sunkensam.smoothplayer.ui.components.RoundIconAction
@@ -123,10 +121,8 @@ fun FolderPickerScreen(
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
                 )
-                if (scanState.phase == DriveScanPhase.SCANNING || scanState.phase == DriveScanPhase.ERROR) {
-                    Spacer(Modifier.height(SmoothDimens.SpaceMd))
-                    DriveScanBanner(scanState)
-                }
+                // Scan status lives in notification center + active
+                // notification now; no in-page banner (2026-12-29).
                 if (selected.isNotEmpty()) {
                     Spacer(Modifier.height(SmoothDimens.SpaceMd))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

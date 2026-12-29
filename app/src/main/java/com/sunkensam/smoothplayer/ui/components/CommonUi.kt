@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,19 +53,40 @@ import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 
 @Composable
 fun SmoothLogoBadge(size: Dp = 40.dp) {
+    // White Pill logo (locked 2026-12-29): black badge, white pill play,
+    // cyan dot. Matches the adaptive launcher icon.
     Box(
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(size * 0.28f))
-            .background(SmoothColors.Accent),
+            .background(Color(0xFF050505))
+            .border(1.dp, SmoothColors.Outline, RoundedCornerShape(size * 0.28f)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = SmoothIcons.Play,
-            contentDescription = "Smooth Player",
-            tint = SmoothColors.OnAccent,
-            modifier = Modifier.size(size * 0.56f),
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .width(size * 0.62f)
+                    .height(size * 0.34f)
+                    .clip(CircleShape)
+                    .background(Color.White),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = SmoothIcons.Play,
+                    contentDescription = "Smooth Player",
+                    tint = Color(0xFF050505),
+                    modifier = Modifier.size(size * 0.24f),
+                )
+            }
+            Spacer(Modifier.height(size * 0.08f))
+            Box(
+                modifier = Modifier
+                    .size(size * 0.11f)
+                    .clip(CircleShape)
+                    .background(Color(0xFF22D3EE)),
+            )
+        }
     }
 }
 

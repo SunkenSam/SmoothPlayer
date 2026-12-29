@@ -41,7 +41,27 @@ data class TmdbMatch(
     val candidatesTried: List<String> = emptyList(),
 )
 
-/** Cached TMDB season-level metadata for a matched show (no episode data). */
+/**
+ * Cached TMDB episode metadata for one Drive episode slot.
+ * Re-added 2026-12-29 (Rahul reversed the 2026-12-28 title/season-only
+ * rule): episode titles/stills come from TMDB when matched, with the
+ * Drive filename / season poster as fallback. Drive files stay the
+ * playable rows — TMDB never creates rows for missing episodes.
+ */
+data class TmdbEpisodeMeta(
+    val groupKey: String,
+    val tmdbId: Int,
+    val seasonNumber: Int,
+    val episodeNumber: Int,
+    val title: String = "",
+    val stillPath: String? = null,
+    val overview: String = "",
+    val rating: Double? = null,
+    val airDate: String? = null,
+    val runtimeMinutes: Int? = null,
+)
+
+/** Cached TMDB season metadata for a matched show, incl. its episodes. */
 data class TmdbSeasonMeta(
     val groupKey: String,
     val tmdbId: Int,
@@ -52,7 +72,11 @@ data class TmdbSeasonMeta(
     val airDate: String? = null,
     val episodeCount: Int = 0,
     val fetchedAtMs: Long = 0L,
-)
+    val episodes: List<TmdbEpisodeMeta> = emptyList(),
+) {
+    fun episode(number: Int): TmdbEpisodeMeta? =
+        episodes.firstOrNull { it.episodeNumber == number }
+}
 
 /** One TMDB search result, for auto-matching and the re-match sheet. */
 data class TmdbSearchResult(

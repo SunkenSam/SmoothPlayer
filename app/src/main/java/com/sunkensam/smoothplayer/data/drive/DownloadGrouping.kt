@@ -11,8 +11,8 @@ package com.sunkensam.smoothplayer.data.drive
  * existed are backfilled at read time from the cached Drive index
  * (parser groups + TMDB match), then from filename parsing
  * (SxxExx / NxNN), then as a single-file club. TMDB is used only for
- * the title cover and season grouping — episode labels/titles always
- * come from Drive filenames, per Rahul's locked scope.
+ * the title cover, season grouping and (since 2026-12-29) episode
+ * titles/stills; playable rows always come from Drive files.
  */
 
 /** Grouping metadata captured when a download is enqueued. */

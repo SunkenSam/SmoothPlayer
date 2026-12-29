@@ -21,7 +21,7 @@ data class AppSettings(
     val backgroundAudio: Boolean = true,
     val rememberScope: RememberScope = RememberScope.VIDEO,
     val lastSeenLibraryTimeSec: Long = 0L,
-    val themePresetId: String = "vyse",
+    val themePresetId: String = "white",
     val uiScalePercent: Int = 100,
     val driveSyncEnabled: Boolean = false,
 )
@@ -35,6 +35,15 @@ class SettingsStore(context: Context) {
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     private fun readSettings(): AppSettings {
+        // One-time migration (2026-12-29): White becomes the default
+        // theme. Existing installs on the old Vyse default move to
+        // White once; any theme picked afterwards (incl. Vyse) sticks.
+        if (!prefs.getBoolean("theme_white_default_v1", false)) {
+            prefs.edit()
+                .putBoolean("theme_white_default_v1", true)
+                .putString("theme_preset_id", "white")
+                .apply()
+        }
         val legacyHold = legacyPrefs.getFloat("holdSpeed", 2.0f).toDouble()
         val legacySort = legacyPrefs.getInt("lib_sort", SortMode.DATE.ordinal)
         return AppSettings(
@@ -53,7 +62,7 @@ class SettingsStore(context: Context) {
             backgroundAudio = prefs.getBoolean("background_audio", true),
             rememberScope = RememberScope.entries.getOrElse(prefs.getInt("remember_scope", RememberScope.VIDEO.ordinal)) { RememberScope.VIDEO },
             lastSeenLibraryTimeSec = prefs.getLong("last_seen_lib_sec", 0L),
-            themePresetId = prefs.getString("theme_preset_id", "vyse") ?: "vyse",
+            themePresetId = prefs.getString("theme_preset_id", "white") ?: "white",
             uiScalePercent = prefs.getInt("ui_scale_percent", 100).coerceIn(75, 130),
             driveSyncEnabled = prefs.getBoolean("drive_sync_enabled", false),
         )

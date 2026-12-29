@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Drive API v3 recursive scan/index over multi-selected folders. */
 class DriveLibrary(context: Context, private val auth: FolioAuth,
     private val settings: () -> DriveSettings) : DriveLibrarySource {
+    private val appContext = context.applicationContext
     private val cacheFile = JsonFile(context, "drive_index.json")
     private val _index = MutableStateFlow<List<DriveFileItem>>(loadCache())
     override val index: StateFlow<List<DriveFileItem>> = _index.asStateFlow()
@@ -63,12 +64,14 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
         if (roots.isEmpty()) {
             _index.value = emptyList(); saveCache(emptyList())
             _scan.value = DriveScanState(DriveScanPhase.DONE, 0, 0, previous.lastScanAtMs)
+            DriveScanNotification.cancelScanning(appContext)
             return
         }
         _scan.value = DriveScanState(
             DriveScanPhase.SCANNING,
             lastScanAtMs = previous.lastScanAtMs,
         )
+        DriveScanNotification.showScanning(appContext, 0, 0)
         try {
             var token = auth.accessToken()
                 ?: throw IllegalStateException("Not signed in to Google Drive")
@@ -85,6 +88,7 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
                         DriveScanPhase.SCANNING, folders.get(), found.size,
                         previous.lastScanAtMs,
                     )
+                    DriveScanNotification.showScanning(appContext, folders.get(), found.size)
                 }
             }
             try {
@@ -108,15 +112,19 @@ class DriveLibrary(context: Context, private val auth: FolioAuth,
             val list = found.values.sortedWith(compareBy({ it.ancestorSegments.joinToString("/") }, { it.name.lowercase() }))
             _index.value = list; saveCache(list)
             _scan.value = DriveScanState(DriveScanPhase.DONE, folders.get(), list.size, System.currentTimeMillis())
+            DriveScanNotification.showDone(appContext, folders.get(), list.size)
         } catch (e: CancellationException) {
             _scan.value = DriveScanState(DriveScanPhase.IDLE, lastScanAtMs = previous.lastScanAtMs)
+            DriveScanNotification.cancelScanning(appContext)
             throw e
         } catch (e: Exception) {
+            val friendly = friendlyScanError(e)
             _scan.value = DriveScanState(
                 DriveScanPhase.ERROR,
                 lastScanAtMs = previous.lastScanAtMs,
-                error = friendlyScanError(e),
+                error = friendly,
             )
+            DriveScanNotification.showError(appContext, friendly)
         }
     }
 

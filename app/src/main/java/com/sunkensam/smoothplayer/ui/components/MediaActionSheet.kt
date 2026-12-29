@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +54,7 @@ import com.sunkensam.smoothplayer.data.MediaItem
 import com.sunkensam.smoothplayer.data.RememberScope
 import com.sunkensam.smoothplayer.data.SortMode
 import com.sunkensam.smoothplayer.data.SubAssOverrideMode
+import com.sunkensam.smoothplayer.ui.drive.DriveSettingsPart
 import com.sunkensam.smoothplayer.ui.drive.DriveSettingsSection
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
@@ -401,13 +405,16 @@ fun SettingsAndAboutBottomSheet(
     onThemePreset: (String) -> Unit = {},
     onUiScale: (Int) -> Unit = {},
 ) {
+    // Two-Pane Settings (locked 2026-12-29): categories left, detail
+    // right on wide screens; single column with category chips on
+    // phone portrait. All existing settings preserved, grouped.
+    var category by remember { mutableStateOf("Appearance") }
+    val categories = listOf(
+        "Quick Actions", "Appearance", "Playback & Gestures", "Library",
+        "Drive & TMDB", "Downloads", "About",
+    )
     SmoothSheetContainer(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
                 SmoothLogoBadge(size = 38.dp)
                 Spacer(Modifier.width(12.dp))
@@ -415,7 +422,6 @@ fun SettingsAndAboutBottomSheet(
                     Text(
                         "Settings & Tools",
                         fontSize = 19.sp,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                         fontWeight = FontWeight.Bold,
                         color = SmoothColors.TextMain,
                     )
@@ -425,15 +431,76 @@ fun SettingsAndAboutBottomSheet(
             Spacer(Modifier.height(6.dp))
             ThinDivider()
 
-            // Quick actions
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val twoPane = maxWidth >= 600.dp
+                if (twoPane) {
+                    Row(modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .width(190.dp)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .padding(end = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            categories.forEach { name ->
+                                val selected = category == name
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (selected) SmoothColors.AccentSoft
+                                            else Color.Transparent,
+                                        )
+                                        .clickable { category = name }
+                                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (selected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(3.dp)
+                                                .height(16.dp)
+                                                .clip(CircleShape)
+                                                .background(SmoothColors.Accent),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                    Text(
+                                        name,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.Bold
+                                        else FontWeight.Medium,
+                                        color = if (selected) SmoothColors.Accent
+                                        else SmoothColors.TextSecondary,
+                                    )
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(SmoothColors.Divider),
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .padding(start = 18.dp, bottom = 12.dp),
+                        ) {
+                            SettingsCategoryContent(
+                                category = category,
+                                quick = { // Quick actions
             SettingsHeading("QUICK ACTIONS")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 QuickActionPill(SmoothIcons.FileOpen, "Open file", Modifier.weight(1f)) { onDismiss(); onOpenFile() }
                 QuickActionPill(SmoothIcons.Link, "Stream URL", Modifier.weight(1f)) { onDismiss(); onOpenStream() }
                 QuickActionPill(SmoothIcons.Refresh, "Rescan", Modifier.weight(1f)) { onDismiss(); onRescan() }
-            }
-
-            SettingsHeading("THEME & UI SIZE")
+            } },
+                                appearance = { SettingsHeading("THEME & UI SIZE")
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -484,9 +551,8 @@ fun SettingsAndAboutBottomSheet(
                 listOf(75, 85, 100, 115, 130).forEach { pct ->
                     SmoothChip("${pct}%", settings.uiScalePercent == pct, { onUiScale(pct) })
                 }
-            }
-
-            SettingsHeading("GESTURES & PLAYBACK")
+            } },
+                                playback = { SettingsHeading("GESTURES & PLAYBACK")
             SettingLabelValue("Double-tap skip", "${settings.skipSeconds}s")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(5, 10, 15, 30).forEach { sec ->
@@ -541,10 +607,10 @@ fun SettingsAndAboutBottomSheet(
             SettingsToggleRow("Auto-play next in folder", settings.autoPlayNext, onAutoPlayNext)
             ThinDivider()
             SettingsToggleRow("Background audio playback", settings.backgroundAudio, onBackgroundAudio)
-            ThinDivider()
+            ThinDivider() },
+                                library = { SettingsHeading("LIBRARY")
             SettingsToggleRow("Show WhatsApp folders", settings.showWhatsAppFolders, onShowWhatsApp)
             ThinDivider()
-
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier
@@ -559,17 +625,229 @@ fun SettingsAndAboutBottomSheet(
                 Spacer(Modifier.width(10.dp))
                 Text("Clear watch history", fontSize = 14.sp, color = SmoothColors.Danger, fontWeight = FontWeight.Medium)
             }
-
-            DriveSettingsSection()
-            SettingsHeading("ABOUT")
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SmoothColors.GlassFill)
+                    .clickable { onDismiss(); onRescan() }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(SmoothIcons.Refresh, contentDescription = null, tint = SmoothColors.Accent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Rescan library", fontSize = 14.sp, color = SmoothColors.TextMain, fontWeight = FontWeight.Medium)
+            } },
+                                about = { SettingsHeading("ABOUT")
             Text(
                 text = "Personal open-source player powered by libmpv + FFmpeg (dev.jdtech.mpv:libmpv:0.5.1), licensed under GNU GPL v3.0. HTTPS streams verified with bundled CA certificates. Not affiliated with VLC / VideoLAN or MPV.",
                 fontSize = 12.sp,
                 color = SmoothColors.TextSecondary,
                 lineHeight = 18.sp,
             )
+            Spacer(Modifier.height(12.dp)) },
+                            )
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 560.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = 12.dp),
+                    ) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(vertical = 10.dp),
+                        ) {
+                            categories.forEach { name ->
+                                SmoothChip(name, category == name, { category = name })
+                            }
+                        }
+                        SettingsCategoryContent(
+                            category = category,
+                            quick = { // Quick actions
+            SettingsHeading("QUICK ACTIONS")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                QuickActionPill(SmoothIcons.FileOpen, "Open file", Modifier.weight(1f)) { onDismiss(); onOpenFile() }
+                QuickActionPill(SmoothIcons.Link, "Stream URL", Modifier.weight(1f)) { onDismiss(); onOpenStream() }
+                QuickActionPill(SmoothIcons.Refresh, "Rescan", Modifier.weight(1f)) { onDismiss(); onRescan() }
+            } },
+                            appearance = { SettingsHeading("THEME & UI SIZE")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                com.sunkensam.smoothplayer.ui.theme.ThemePreset.entries.forEach { preset ->
+                    val selected = settings.themePresetId.equals(preset.id, ignoreCase = true)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) SmoothColors.CardElevated else SmoothColors.Card)
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) preset.accent else SmoothColors.Outline,
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            .clickable { onThemePreset(preset.id) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(preset.accent),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = preset.label,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = SmoothColors.TextMain,
+                        )
+                        if (selected) {
+                            Spacer(Modifier.width(5.dp))
+                            Icon(
+                                SmoothIcons.Check,
+                                contentDescription = "Selected",
+                                tint = preset.accent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(12.dp))
+            SettingLabelValue("UI size", "${settings.uiScalePercent}%")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(75, 85, 100, 115, 130).forEach { pct ->
+                    SmoothChip("${pct}%", settings.uiScalePercent == pct, { onUiScale(pct) })
+                }
+            } },
+                            playback = { SettingsHeading("GESTURES & PLAYBACK")
+            SettingLabelValue("Double-tap skip", "${settings.skipSeconds}s")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(5, 10, 15, 30).forEach { sec ->
+                    SmoothChip("${sec}s", settings.skipSeconds == sec, { onSkipSeconds(sec) })
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SettingLabelValue("Swipe-to-seek sensitivity (full width)", "${settings.swipeSeekSeconds}s")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(30, 60, 90, 120, 180, 300).forEach { sec ->
+                    SmoothChip("${sec}s", settings.swipeSeekSeconds == sec, { onSwipeSeekSeconds(sec) })
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SettingLabelValue("Hold-to-boost speed", MediaFormat.formatSpeedChip(settings.holdSpeed))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1.25, 1.5, 1.75, 2.0, 2.5, 3.0).forEach { spd ->
+                    SmoothChip(MediaFormat.formatSpeedChip(spd), kotlin.math.abs(settings.holdSpeed - spd) < 0.01, { onHoldSpeed(spd) })
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SettingLabelValue("Default aspect ratio", settings.defaultAspect.label)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AspectMode.entries.forEach { mode ->
+                    SmoothChip(mode.label, settings.defaultAspect == mode, { onDefaultAspect(mode) })
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SettingLabelValue("Remember speed / audio / subtitles", settings.rememberScope.label)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                RememberScope.entries.forEach { scope ->
+                    SmoothChip(scope.label, settings.rememberScope == scope, { onRememberScope(scope) })
+                }
+            }
+
+            SettingsHeading("ENGINE & SUBTITLES")
+            SettingLabelValue("Video decoder", settings.hwDecoder.label)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HwDecoderMode.entries.forEach { mode ->
+                    SmoothChip(mode.label, settings.hwDecoder == mode, { onHwDecoder(mode) })
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SettingLabelValue("ASS subtitle styling", settings.subAssOverride.label)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SubAssOverrideMode.entries.forEach { mode ->
+                    SmoothChip(mode.label, settings.subAssOverride == mode, { onSubAssOverride(mode) })
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            SettingsToggleRow("Auto-play next in folder", settings.autoPlayNext, onAutoPlayNext)
+            ThinDivider()
+            SettingsToggleRow("Background audio playback", settings.backgroundAudio, onBackgroundAudio)
+            ThinDivider() },
+                            library = { SettingsHeading("LIBRARY")
+            SettingsToggleRow("Show WhatsApp folders", settings.showWhatsAppFolders, onShowWhatsApp)
+            ThinDivider()
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SmoothColors.GlassFill)
+                    .clickable { onClearHistory() }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(SmoothIcons.Delete, contentDescription = null, tint = SmoothColors.Danger, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Clear watch history", fontSize = 14.sp, color = SmoothColors.Danger, fontWeight = FontWeight.Medium)
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SmoothColors.GlassFill)
+                    .clickable { onDismiss(); onRescan() }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(SmoothIcons.Refresh, contentDescription = null, tint = SmoothColors.Accent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Rescan library", fontSize = 14.sp, color = SmoothColors.TextMain, fontWeight = FontWeight.Medium)
+            } },
+                            about = { SettingsHeading("ABOUT")
+            Text(
+                text = "Personal open-source player powered by libmpv + FFmpeg (dev.jdtech.mpv:libmpv:0.5.1), licensed under GNU GPL v3.0. HTTPS streams verified with bundled CA certificates. Not affiliated with VLC / VideoLAN or MPV.",
+                fontSize = 12.sp,
+                color = SmoothColors.TextSecondary,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(12.dp)) },
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun SettingsCategoryContent(
+    category: String,
+    quick: @Composable () -> Unit,
+    appearance: @Composable () -> Unit,
+    playback: @Composable () -> Unit,
+    library: @Composable () -> Unit,
+    about: @Composable () -> Unit,
+) {
+    when (category) {
+        "Quick Actions" -> quick()
+        "Appearance" -> appearance()
+        "Playback & Gestures" -> playback()
+        "Library" -> library()
+        "Drive & TMDB" -> DriveSettingsSection(part = DriveSettingsPart.DRIVE_TMDB)
+        "Downloads" -> DriveSettingsSection(part = DriveSettingsPart.DOWNLOADS)
+        else -> about()
     }
 }
 
@@ -660,6 +938,78 @@ fun NewFilesBottomSheet(
                 modifier = Modifier.padding(20.dp),
             )
         } else {
+            items.take(10).forEach { item ->
+                SheetActionRow(
+                    icon = if (item.isVideo) SmoothIcons.Video else SmoothIcons.Audio,
+                    label = item.cleanTitle,
+                    value = MediaFormat.formatDuration(item.durationMs),
+                    onClick = { onDismiss(); onPlay(item) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Notification center (locked 2026-12-29): Drive scan status lives here
+ * (bell) instead of an in-page banner, alongside recently added files.
+ */
+@Composable
+fun NotificationCenterBottomSheet(
+    items: List<MediaItem>,
+    scanState: com.sunkensam.smoothplayer.data.drive.DriveScanState,
+    onPlay: (MediaItem) -> Unit,
+    onOpenDrive: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    SmoothSheetContainer(onDismiss = onDismiss) {
+        Text(
+            text = "Notifications",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = SmoothColors.TextMain,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+        )
+        ThinDivider(Modifier.padding(horizontal = 20.dp))
+        val scanText = when (scanState.phase) {
+            com.sunkensam.smoothplayer.data.drive.DriveScanPhase.SCANNING ->
+                "Scanning Drive… ${scanState.foldersScanned} folders, ${scanState.filesFound} files found"
+            com.sunkensam.smoothplayer.data.drive.DriveScanPhase.DONE ->
+                "Drive scan complete — ${scanState.filesFound} files in your library"
+            com.sunkensam.smoothplayer.data.drive.DriveScanPhase.ERROR ->
+                scanState.error ?: "Drive scan failed"
+            com.sunkensam.smoothplayer.data.drive.DriveScanPhase.IDLE -> null
+        }
+        if (scanText != null) {
+            SheetActionRow(
+                icon = SmoothIcons.Cloud,
+                label = scanText,
+                accent = scanState.phase ==
+                    com.sunkensam.smoothplayer.data.drive.DriveScanPhase.SCANNING,
+                tint = if (scanState.phase ==
+                    com.sunkensam.smoothplayer.data.drive.DriveScanPhase.ERROR
+                ) SmoothColors.Danger else SmoothColors.TextMain,
+                onClick = { onDismiss(); onOpenDrive() },
+            )
+            ThinDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        }
+        if (items.isEmpty()) {
+            if (scanText == null) {
+                Text(
+                    text = "You're all caught up — no new files since your last visit.",
+                    fontSize = 14.sp,
+                    color = SmoothColors.TextSecondary,
+                    modifier = Modifier.padding(20.dp),
+                )
+            }
+        } else {
+            Text(
+                text = "Recently added",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = SmoothColors.Accent,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
             items.take(10).forEach { item ->
                 SheetActionRow(
                     icon = if (item.isVideo) SmoothIcons.Video else SmoothIcons.Audio,

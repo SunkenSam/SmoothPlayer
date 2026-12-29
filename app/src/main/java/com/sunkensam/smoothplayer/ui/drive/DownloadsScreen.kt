@@ -46,14 +46,16 @@ import com.sunkensam.smoothplayer.data.drive.TmdbImages
 import com.sunkensam.smoothplayer.data.drive.clubDownloads
 import com.sunkensam.smoothplayer.data.drive.label
 import com.sunkensam.smoothplayer.data.drive.progressFraction
+import com.sunkensam.smoothplayer.data.HomeTab
 import com.sunkensam.smoothplayer.ui.components.RoundIconAction
+import com.sunkensam.smoothplayer.ui.components.SmoothSideRail
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
 import java.util.Locale
 
 /**
- * Top-level Downloads hub reachable from SmoothTopBar on every tab and from
+ * Top-level Downloads hub reachable from the side rail on every tab and from
  * the download notification (Plan Phase 4):
  * - Header line with live total speed and free storage.
  * - Section 1: Downloading (Queued / Downloading / Verifying / Paused) + Pause all.
@@ -78,6 +80,14 @@ fun DownloadsScreen(
     onDelete: (String) -> Unit,
     onDeleteMany: (List<String>) -> Unit = { ids -> ids.forEach(onDelete) },
     onOpenStorage: () -> Unit = {},
+    selectedTab: HomeTab = HomeTab.HOME,
+    onSelectTab: ((HomeTab) -> Unit)? = null,
+    onSearchClick: () -> Unit = {},
+    onBellClick: () -> Unit = {},
+    onSettingsClick: () -> Unit = {},
+    showBellBadge: Boolean = false,
+    activeDownloadCount: Int = 0,
+    downloadProgress: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val active = remember(downloads) {
@@ -129,14 +139,24 @@ fun DownloadsScreen(
         ),
     )
 
-    com.sunkensam.smoothplayer.ui.components.CollapsingScaffold(
-        resetKey = "downloads",
-        modifier = modifier,
-        topBar = { solid ->
+    Row(modifier = modifier.fillMaxSize()) {
+        if (onSelectTab != null) {
+            SmoothSideRail(
+                selectedTab = selectedTab,
+                onSelectTab = onSelectTab,
+                onSearchClick = onSearchClick,
+                onBellClick = onBellClick,
+                onSettingsClick = onSettingsClick,
+                showBellBadge = showBellBadge,
+                activeDownloadCount = activeDownloadCount,
+                downloadProgress = downloadProgress,
+                onDownloadsClick = {},
+            )
+        }
+        Column(modifier = Modifier.weight(1f).fillMaxSize()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (solid) SmoothColors.HomeBg else androidx.compose.ui.graphics.Color.Transparent)
                     .statusBarsPadding()
                     .padding(horizontal = SmoothDimens.SpaceLg, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -151,9 +171,8 @@ fun DownloadsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Downloads",
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                         color = SmoothColors.TextMain,
-                        fontSize = 24.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     if (summary.isNotBlank()) {
@@ -176,20 +195,11 @@ fun DownloadsScreen(
                     )
                 }
             }
-        },
-    ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = SmoothDimens.SpaceLg),
         ) {
-            item(key = "top-spacer") {
-                Column {
-                    Spacer(Modifier.statusBarsPadding())
-                    Spacer(Modifier.height(78.dp))
-                }
-            }
-
         if (downloads.isEmpty()) {
             item(key = "empty") {
                 Column(
@@ -333,9 +343,20 @@ fun DownloadsScreen(
             }
         }
 
-        item(key = "bottom-spacer") { Spacer(Modifier.height(SmoothDimens.Space2xl)) }
+        if (downloads.isNotEmpty()) {
+            item(key = "storage-footer") {
+                Text(
+                    text = summary.ifBlank { "Storage" },
+                    color = SmoothColors.TextTertiary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = SmoothDimens.SpaceLg),
+                )
+            }
         }
-    }
+        item(key = "bottom-spacer") { Spacer(Modifier.height(SmoothDimens.Space2xl)) }
+        } // LazyColumn
+        } // Column
+    } // Row (rail + content)
 
     confirmCancel?.let { record ->
         ConfirmDialog(
@@ -403,10 +424,10 @@ private fun ActiveDownloadRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 10.dp)
+            .padding(bottom = 6.dp)
             .clip(RoundedCornerShape(SmoothDimens.CardRadius))
             .background(SmoothColors.Card)
-            .padding(12.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
             DownloadArtwork(
@@ -479,7 +500,7 @@ private fun ActiveDownloadRow(
                 DownloadAction(SmoothIcons.Close, "Cancel download", onCancel)
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
         DriveProgressBar(record.progressFraction)
     }
 }
@@ -497,10 +518,10 @@ private fun DownloadedClubBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 10.dp)
+            .padding(bottom = 6.dp)
             .clip(RoundedCornerShape(SmoothDimens.CardRadius))
             .background(SmoothColors.Card)
-            .padding(12.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         Row(
             modifier = Modifier
@@ -616,7 +637,7 @@ private fun DownloadArtwork(posterPath: String?, localPosterPath: String?, title
         localPath = localPosterPath,
         title = title,
         modifier = Modifier
-            .width(52.dp)
+            .width(40.dp)
             .aspectRatio(2f / 3f)
             .clip(RoundedCornerShape(8.dp)),
     )

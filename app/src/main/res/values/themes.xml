@@ -1,8 +1,8 @@
 <resources>
     <style name="Theme.SmoothPlayer" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="colorPrimary">#FFA53A</item>
-        <item name="colorPrimaryVariant">#FF6A00</item>
-        <item name="colorSecondary">#FFA53A</item>
+        <item name="colorPrimary">#FFFFFF</item>
+        <item name="colorPrimaryVariant">#D4D4D4</item>
+        <item name="colorSecondary">#FFFFFF</item>
         <item name="android:windowBackground">#07080F</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

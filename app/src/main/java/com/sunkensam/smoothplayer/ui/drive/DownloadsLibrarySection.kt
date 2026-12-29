@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -145,9 +146,17 @@ fun DownloadsLibrarySection(
                 .padding(top = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(18.dp)
+                    .clip(CircleShape)
+                    .background(SmoothColors.Accent),
+            )
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = "Downloaded",
-                fontSize = 18.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 color = SmoothColors.TextMain,
                 modifier = Modifier.weight(1f),
@@ -317,6 +326,17 @@ fun DownloadsLibrarySection(
                 Spacer(Modifier.height(14.dp))
                 openClub.items.forEach { item ->
                     val hist = historyByDriveId[item.record.fileId]
+                    val epMeta = if (item.record.groupKey.isNotBlank() &&
+                        item.record.season != null && item.record.episode != null
+                    ) {
+                        graph.matcher.episodeMeta(
+                            item.record.groupKey,
+                            item.record.season,
+                            item.record.episode,
+                        )
+                    } else {
+                        null
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -335,24 +355,62 @@ fun DownloadsLibrarySection(
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(if (hist?.finished == true) SmoothColors.AccentSoft else SmoothColors.Accent),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                if (hist?.finished == true) SmoothIcons.Check else SmoothIcons.Play,
-                                contentDescription = "Play offline",
-                                tint = if (hist?.finished == true) SmoothColors.Accent else SmoothColors.TextMain,
-                                modifier = Modifier.size(18.dp),
-                            )
+                        // TMDB episode still when matched; play/check badge else.
+                        if (epMeta?.stillPath != null) {
+                            Box(
+                                modifier = Modifier
+                                    .width(96.dp)
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(10.dp)),
+                            ) {
+                                TmdbArtwork(
+                                    url = TmdbImages.stillUrl(epMeta.stillPath),
+                                    title = epMeta.title,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                if (hist?.finished == true) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(SmoothColors.Accent),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            SmoothIcons.Check,
+                                            contentDescription = "Watched",
+                                            tint = SmoothColors.OnAccent,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(if (hist?.finished == true) SmoothColors.AccentSoft else SmoothColors.Accent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    if (hist?.finished == true) SmoothIcons.Check else SmoothIcons.Play,
+                                    contentDescription = "Play offline",
+                                    tint = if (hist?.finished == true) SmoothColors.Accent else SmoothColors.TextMain,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = item.episodeLabel ?: item.record.name,
+                                text = listOfNotNull(
+                                    item.episodeLabel,
+                                    epMeta?.title?.takeIf { it.isNotBlank() },
+                                ).joinToString("  •  ")
+                                    .ifBlank { item.record.name },
                                 color = SmoothColors.TextMain,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -362,7 +420,8 @@ fun DownloadsLibrarySection(
                             if (item.episodeLabel != null) {
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = item.record.name,
+                                    text = epMeta?.overview?.takeIf { it.isNotBlank() }
+                                        ?: item.record.name,
                                     color = SmoothColors.TextTertiary,
                                     fontSize = 11.sp,
                                     maxLines = 1,

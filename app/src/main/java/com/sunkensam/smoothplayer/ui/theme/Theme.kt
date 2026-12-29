@@ -14,9 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -37,6 +34,10 @@ enum class ThemePreset(
     val accentDeep: Color,
     val haze: Color,
 ) {
+    // White is the Clean Minimal default (locked 2026-12-29): white
+    // accent/progress/active on flat black. Cyan lives only in the
+    // White Pill app-icon dot. All other themes remain selectable.
+    WHITE("white", "White", "Clean Minimal default", Color(0xFFFFFFFF), Color(0xFFD4D4D4), Color(0xFFFFFFFF)),
     VYSE("vyse", "Vyse", "Amber light, violet haze", Color(0xFFFFA53A), Color(0xFFFF6A00), Color(0xFF7A5CFF)),
     CRIMSON("crimson", "Crimson", "Cinema red", Color(0xFFE5383B), Color(0xFFB91C1C), Color(0xFFE5383B)),
     ABYSS("abyss", "Abyss", "Deep navy", Color(0xFF3B82F6), Color(0xFF1D4ED8), Color(0xFF3B82F6)),
@@ -48,7 +49,7 @@ enum class ThemePreset(
 
     companion object {
         fun fromId(id: String?): ThemePreset =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: VYSE
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: WHITE
     }
 }
 
@@ -57,7 +58,7 @@ enum class ThemePreset(
  * Backed by Compose state so changing [preset] updates every screen instantly.
  */
 object SmoothColors {
-    var preset: ThemePreset by mutableStateOf(ThemePreset.VYSE)
+    var preset: ThemePreset by mutableStateOf(ThemePreset.WHITE)
 
     val Accent: Color get() = preset.accent
     val AccentDeep: Color get() = preset.accentDeep
@@ -67,35 +68,35 @@ object SmoothColors {
     val OnAccent: Color = Color(0xFF07080F)
 
     // Base dark tokens from FTPTest Theme.swift
-    val HomeBg = Color(0xFF07080F)
-    val Card = Color(0xFF0E1020)
-    val CardElevated = Color(0xFF171A2E)
-    val Outline = Color(0xFF252A42)
-    val DrawerBg = Color(0xFF0E1020)
-    val DrawerRowActive = Color(0xFF171A2E)
-    val DrawerSurface = Color(0xFF171A2E)
-    val SheetBg = Color(0xFF171A2E)
+    val HomeBg = Color(0xFF050505)
+    val Card = Color(0xFF101010)
+    val CardElevated = Color(0xFF171717)
+    val Outline = Color(0xFF262626)
+    val DrawerBg = Color(0xFF101010)
+    val DrawerRowActive = Color(0xFF1C1C1C)
+    val DrawerSurface = Color(0xFF171717)
+    val SheetBg = Color(0xFF141414)
     val Scrim = Color(0xB8000000)
     val OverlayDim = Color(0x52000000)
-    val GradientDark = Color(0xEB07080F)
-    val GradientMid = Color(0x7A07080F)
+    val GradientDark = Color(0xEB050505)
+    val GradientMid = Color(0x7A050505)
     val PlayerBarDark = Color(0xCC05060B)
 
-    val TextMain = Color(0xFFF5F6FA)
-    val TextSecondary = Color(0xFF9CA3BD)
-    val TextTertiary = Color(0xFF6B728E)
+    val TextMain = Color(0xFFF5F5F5)
+    val TextSecondary = Color(0xFFA3A3A3)
+    val TextTertiary = Color(0xFF737373)
 
     val GlassFill = Color(0x17FFFFFF)
     val GlassFillStrong = Color(0x24FFFFFF)
-    val GlassBorder = Color(0xFF252A42)
-    val Divider = Color(0xFF252A42)
+    val GlassBorder = Color(0xFF262626)
+    val Divider = Color(0xFF262626)
     val TrackBg = Color(0x47FFFFFF)
     val TrackBuffered = Color(0x80FFFFFF)
     val SpeedPillBorder = Color(0x99FFFFFF)
     val SpeedPillFill = Color(0x33000000)
     val Danger = Color(0xFFEF4444)
-    val NavPillBg = Color(0xEB0E1020)
-    val BadgeBg = Color(0xD407080F)
+    val NavPillBg = Color(0xEB101010)
+    val BadgeBg = Color(0xD4050505)
     val SubtitleYellow = Color(0xFFFFE156)
     val SubtitleCyan = Color(0xFF5CE1E6)
     val SubtitleGreen = Color(0xFF7AE582)
@@ -109,40 +110,26 @@ object SmoothDimens {
     val SpaceXl = 24.dp
     val Space2xl = 40.dp
 
-    val CardRadius = 18.dp
-    val GlassRadius = 18.dp
+    val CardRadius = 14.dp
+    val GlassRadius = 14.dp
     val DrawerRadius = 20.dp
     val SheetRadius = 22.dp
     val TouchTarget = 48.dp
 }
 
 /**
- * Ambient radial glow behind every non-player screen (haze 24% -> 8% -> clear).
+ * Flat neutral-black background (Clean Minimal, locked 2026-12-29).
+ * Previously an ambient haze glow; the name is kept so callers do not move.
  */
 @Composable
 fun AmbientBackground(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val haze = SmoothColors.Haze
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(SmoothColors.HomeBg)
-            .drawBehind {
-                val radius = maxOf(size.width, size.height) * 0.82f
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to haze.copy(alpha = 0.24f),
-                            0.42f to haze.copy(alpha = 0.08f),
-                            1.0f to Color.Transparent,
-                        ),
-                        center = Offset(size.width * 0.5f, -size.height * 0.05f),
-                        radius = radius,
-                    ),
-                )
-            },
+            .background(SmoothColors.HomeBg),
     ) {
         content()
     }
@@ -165,7 +152,7 @@ private fun smoothColorScheme() = darkColorScheme(
 
 val SmoothTypography = Typography(
     displaySmall = TextStyle(
-        fontFamily = FontFamily.Serif,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 38.sp,
         lineHeight = 44.sp,
@@ -173,7 +160,7 @@ val SmoothTypography = Typography(
         color = SmoothColors.TextMain,
     ),
     headlineSmall = TextStyle(
-        fontFamily = FontFamily.Serif,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 23.sp,
         lineHeight = 29.sp,

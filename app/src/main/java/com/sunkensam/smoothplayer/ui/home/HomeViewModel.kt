@@ -178,9 +178,17 @@ class HomeViewModel(
     ): HeroState? {
         val newest = history.firstOrNull() ?: return null
         val matched = allItems.firstOrNull { it.uriString == newest.uri }
-        val upNext = mediaRepo.findNextInFolder(matched, allItems)
-            ?: allItems.firstOrNull { it.uriString in watchLater && it.uriString != newest.uri }
-            ?: history.getOrNull(1)?.let { h -> allItems.firstOrNull { it.uriString == h.uri } }
+        // Never suggest short clips (e.g. 5s sound effects) as Up Next.
+        fun isUpNextCandidate(item: MediaItem?): MediaItem? =
+            item?.takeIf { it.durationMs == 0L || it.durationMs >= 60_000L }
+        val upNext = isUpNextCandidate(mediaRepo.findNextInFolder(matched, allItems))
+            ?: allItems.firstOrNull {
+                it.uriString in watchLater && it.uriString != newest.uri &&
+                    (it.durationMs == 0L || it.durationMs >= 60_000L)
+            }
+            ?: isUpNextCandidate(
+                history.getOrNull(1)?.let { h -> allItems.firstOrNull { it.uriString == h.uri } }
+            )
         return HeroState(
             entry = newest,
             matchedItem = matched,

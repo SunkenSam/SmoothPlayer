@@ -438,6 +438,15 @@ object SmoothIcons {
         }
     }
 
+    val Funnel: ImageVector by lazy {
+        icon("Funnel") {
+            strokePath(strokeWidth = 1.9f) {
+                moveTo(4f, 5f); lineTo(20f, 5f); lineTo(14f, 12.5f); lineTo(14f, 19f)
+                lineTo(10f, 21f); lineTo(10f, 12.5f); close()
+            }
+        }
+    }
+
     val Refresh: ImageVector by lazy {
         icon("Refresh") {
             strokePath(strokeWidth = 1.9f) {
