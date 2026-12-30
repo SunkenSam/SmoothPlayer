@@ -50,6 +50,7 @@ import com.sunkensam.smoothplayer.ui.components.SmoothToggle
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
+import com.sunkensam.smoothplayer.ui.theme.frostedGlass
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -230,8 +231,8 @@ fun DriveSettingsSectionContent(
             Spacer(Modifier.height(SmoothDimens.SpaceMd))
             SettingsDivider()
             Spacer(Modifier.height(SmoothDimens.SpaceMd))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column {
                     Text(
                         text = "Parallel downloads",
                         color = SmoothColors.TextMain,
@@ -246,25 +247,26 @@ fun DriveSettingsSectionContent(
                         lineHeight = 18.sp,
                     )
                 }
-                Spacer(Modifier.width(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(1, 2, 3).forEach { count ->
                         val selected = settings.maxParallelDownloads == count
                         Box(
                             modifier = Modifier
+                                .weight(1f)
                                 .clip(CircleShape)
                                 .background(if (selected) SmoothColors.Accent else SmoothColors.GlassFill)
                                 .border(
                                     1.dp,
-                                    if (selected) SmoothColors.Accent else SmoothColors.GlassBorder,
+                                    if (selected) SmoothColors.AccentBright.copy(alpha = 0.6f) else SmoothColors.GlassBorder,
                                     CircleShape,
                                 )
                                 .clickable { onMaxParallelChange(count) }
-                                .padding(horizontal = 13.dp, vertical = 7.dp),
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = count.toString(),
-                                color = SmoothColors.TextMain,
+                                color = if (selected) SmoothColors.OnAccent else SmoothColors.TextSecondary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -347,9 +349,7 @@ private fun SettingsCard(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
-            .border(1.dp, SmoothColors.Divider, RoundedCornerShape(SmoothDimens.CardRadius))
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
             .padding(SmoothDimens.SpaceLg),
     ) {
         content()
@@ -686,7 +686,7 @@ private fun settingsFieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedTextColor = SmoothColors.TextMain,
     focusedBorderColor = SmoothColors.Accent,
     unfocusedBorderColor = SmoothColors.GlassBorder,
-    focusedContainerColor = SmoothColors.CardElevated,
-    unfocusedContainerColor = SmoothColors.CardElevated,
+    focusedContainerColor = SmoothColors.HomeBg.copy(alpha = 0.45f),
+    unfocusedContainerColor = SmoothColors.HomeBg.copy(alpha = 0.45f),
     cursorColor = SmoothColors.Accent,
 )

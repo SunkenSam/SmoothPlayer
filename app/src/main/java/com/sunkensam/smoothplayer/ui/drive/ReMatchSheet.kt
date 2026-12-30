@@ -95,13 +95,13 @@ fun ReMatchSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = SmoothColors.SheetBg,
+        containerColor = SmoothColors.SheetBgSolid,
         contentColor = SmoothColors.TextMain,
     ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 680.dp)
+                .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.86f).dp)
                 .padding(horizontal = SmoothDimens.SpaceLg),
         ) {
             item(key = "header") {
@@ -167,15 +167,19 @@ fun ReMatchSheet(
                         onValueChange = { query = it },
                         placeholder = { Text("Title to search", color = SmoothColors.TextTertiary) },
                         leadingIcon = {
-                            Icon(SmoothIcons.Search, contentDescription = null, tint = SmoothColors.TextSecondary)
+                            Icon(SmoothIcons.Search, contentDescription = null, tint = SmoothColors.Accent)
                         },
-                        trailingIcon = {
-                            RoundIconAction(
-                                icon = SmoothIcons.Search,
-                                contentDescription = "Search TMDB",
-                                onClick = { if (query.isNotBlank()) onSearch(query, mediaType) },
-                                size = 36.dp,
-                            )
+                        trailingIcon = if (query.isNotEmpty()) {
+                            {
+                                RoundIconAction(
+                                    icon = SmoothIcons.Close,
+                                    contentDescription = "Clear search",
+                                    onClick = { query = "" },
+                                    size = 36.dp,
+                                )
+                            }
+                        } else {
+                            null
                         },
                         singleLine = true,
                         shape = CircleShape,
@@ -188,8 +192,8 @@ fun ReMatchSheet(
                             unfocusedTextColor = SmoothColors.TextMain,
                             focusedBorderColor = SmoothColors.Accent,
                             unfocusedBorderColor = SmoothColors.GlassBorder,
-                            focusedContainerColor = SmoothColors.Card,
-                            unfocusedContainerColor = SmoothColors.Card,
+                            focusedContainerColor = SmoothColors.HomeBg.copy(alpha = 0.45f),
+                            unfocusedContainerColor = SmoothColors.HomeBg.copy(alpha = 0.45f),
                             cursorColor = SmoothColors.Accent,
                         ),
                         modifier = Modifier.fillMaxWidth(),
@@ -222,7 +226,10 @@ fun ReMatchSheet(
                         text = "No results yet. Try a shorter title, or keep the folder name below.",
                         color = SmoothColors.TextSecondary,
                         fontSize = 14.sp,
-                        modifier = Modifier.padding(vertical = SmoothDimens.SpaceMd),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = SmoothDimens.SpaceLg),
                     )
                 }
             } else {

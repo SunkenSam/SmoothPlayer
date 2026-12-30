@@ -64,6 +64,7 @@ import com.sunkensam.smoothplayer.ui.components.SmoothChip
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
+import com.sunkensam.smoothplayer.ui.theme.frostedGlass
 
 private enum class SeriesTab(val label: String) { EPISODES("Episodes"), DETAILS("Details") }
 
@@ -157,16 +158,14 @@ fun SeriesDetailScreen(
     val currentSeasonMeta = seasonMeta[season]
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(SmoothColors.HomeBg),
+        modifier = modifier.fillMaxSize(),
     ) {
         item(key = "header") {
             Column {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(132.dp), // Compact List header
+                        .height(160.dp),
                 ) {
                     TmdbArtwork(
                         url = TmdbImages.backdropUrl(match?.backdropPath)
@@ -179,7 +178,7 @@ fun SeriesDetailScreen(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(SmoothColors.OverlayDim, Color.Transparent, SmoothColors.HomeBg),
+                                    listOf(SmoothColors.OverlayDim, Color.Transparent, SmoothColors.HomeBg.copy(alpha = 0.85f)),
                                 ),
                             ),
                     )
@@ -187,11 +186,11 @@ fun SeriesDetailScreen(
                         icon = SmoothIcons.ArrowBack,
                         contentDescription = "Back",
                         onClick = onBack,
-                        background = SmoothColors.BadgeBg,
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .statusBarsPadding()
-                            .padding(SmoothDimens.SpaceMd),
+                            .padding(SmoothDimens.SpaceMd)
+                            .frostedGlass(CircleShape),
                     )
                 }
                 Column(modifier = Modifier.padding(horizontal = SmoothDimens.SpaceLg)) {
@@ -346,7 +345,7 @@ fun SeriesDetailScreen(
                             .canFitDownload(totalBytes, freeBytes)
                         androidx.compose.material3.AlertDialog(
                             onDismissRequest = { pendingDownloadIds = null },
-                            containerColor = SmoothColors.CardElevated,
+                            containerColor = SmoothColors.SheetBgSolid,
                             title = {
                                 Text(
                                     "Download $pendingDownloadLabel?",
@@ -426,6 +425,7 @@ fun SeriesDetailScreen(
                             DropdownMenu(
                                 expanded = seasonMenuOpen,
                                 onDismissRequest = { seasonMenuOpen = false },
+                                containerColor = SmoothColors.SheetBgSolid,
                             ) {
                                 group.seasonNumbers.forEach { number ->
                                     DropdownMenuItem(
@@ -437,6 +437,7 @@ fun SeriesDetailScreen(
                                                     else "Season $number",
                                                 color = if (season == number) SmoothColors.Accent
                                                 else SmoothColors.TextMain,
+                                                fontWeight = if (season == number) FontWeight.Bold else FontWeight.Normal,
                                             )
                                         },
                                         onClick = {
@@ -464,7 +465,7 @@ fun SeriesDetailScreen(
                         Spacer(Modifier.height(SmoothDimens.SpaceMd))
                     }
                 }
-                if (episodeNumbers.isEmpty())                if (episodeNumbers.isEmpty()) {
+                if (episodeNumbers.isEmpty()) {
                     item(key = "no-episodes") {
                         Text(
                             text = "No episodes found in the selected folders for this season.",
@@ -603,14 +604,12 @@ private fun EpisodeRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 6.dp)
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
+            .padding(bottom = 8.dp)
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
             .clickable(onClick = onPlay)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 11.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            // Episode still (16:9) when TMDB has one, season poster else.
             TmdbArtwork(
                 url = TmdbImages.stillUrl(episodeMeta?.stillPath)
                     ?: TmdbImages.posterUrl(posterPath),
@@ -618,7 +617,8 @@ private fun EpisodeRow(
                 modifier = Modifier
                     .width(96.dp)
                     .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(10.dp)),
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(0.75.dp, SmoothColors.GlassBorder, RoundedCornerShape(10.dp)),
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -639,12 +639,18 @@ private fun EpisodeRow(
                             ?: driveRuntimeText(episodeMeta?.runtimeMinutes),
                         file?.sizeBytes?.takeIf { it > 0L }
                             ?.let { MediaFormat.formatSize(it) },
-                        if (download?.isDownloaded == true) "Downloaded" else null,
+                        if (download?.isDownloaded == true) "Offline" else null,
                     ),
                 )
                 if (metaLine.isNotBlank()) {
                     Spacer(Modifier.height(3.dp))
-                    Text(metaLine, color = SmoothColors.TextSecondary, fontSize = 12.sp)
+                    Text(
+                        metaLine,
+                        color = SmoothColors.TextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 episodeMeta?.overview?.takeIf { it.isNotBlank() }?.let { overview ->
                     Spacer(Modifier.height(4.dp))
@@ -664,6 +670,8 @@ private fun EpisodeRow(
                             if (slot.variantFileIds.size == 1) "version" else "versions",
                         color = SmoothColors.TextTertiary,
                         fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -685,7 +693,7 @@ private fun EpisodeRow(
                     Icon(
                         SmoothIcons.Check,
                         contentDescription = if (watched) "Mark unwatched" else "Mark watched",
-                        tint = if (watched) SmoothColors.TextMain else SmoothColors.TextSecondary,
+                        tint = if (watched) SmoothColors.OnAccent else SmoothColors.TextSecondary,
                         modifier = Modifier.size(19.dp),
                     )
                 }
@@ -706,35 +714,57 @@ private fun EpisodeRow(
 
 @Composable
 internal fun DownloadStateChip(download: DownloadRecord?, onDownload: () -> Unit) {
-    val label = when {
-        download == null -> "Download"
-        download.isDownloaded -> "Downloaded"
-        download.state == DownloadState.DOWNLOADING ->
-            "${(download.progressFraction * 100).toInt()}%"
-        else -> download.state.label
-    }
     val active = download?.isDownloaded == true
+    val downloading = download?.state == DownloadState.DOWNLOADING
+    val clickable = download == null || download.state == DownloadState.FAILED
     Box(
         modifier = Modifier
-            .clip(CircleShape)
-            .background(if (active) SmoothColors.AccentSoft else SmoothColors.GlassFill)
-            .border(
-                1.dp,
-                if (active) SmoothColors.AccentBorder else SmoothColors.GlassBorder,
-                CircleShape,
+            .size(38.dp)
+            .frostedGlass(
+                shape = CircleShape,
+                accent = active || downloading,
+                borderColor = when {
+                    active -> SmoothColors.AccentBorder
+                    download?.state == DownloadState.FAILED -> SmoothColors.Danger.copy(alpha = 0.5f)
+                    else -> null
+                },
             )
-            .clickable(enabled = download == null || download.state == DownloadState.FAILED) {
-                onDownload()
-            }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .clickable(enabled = clickable) { onDownload() },
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            color = if (active) SmoothColors.Accent else SmoothColors.TextSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
+        when {
+            downloading -> Text(
+                text = "${((download?.progressFraction ?: 0f) * 100).toInt()}%",
+                color = SmoothColors.Accent,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            active -> Icon(
+                imageVector = SmoothIcons.Check,
+                contentDescription = "Downloaded",
+                tint = SmoothColors.Accent,
+                modifier = Modifier.size(18.dp),
+            )
+            download?.state == DownloadState.FAILED -> Icon(
+                imageVector = SmoothIcons.Refresh,
+                contentDescription = "Retry download",
+                tint = SmoothColors.Danger,
+                modifier = Modifier.size(17.dp),
+            )
+            download?.state == DownloadState.QUEUED || download?.state == DownloadState.PAUSED -> Icon(
+                imageVector = SmoothIcons.Pause,
+                contentDescription = download.state.label,
+                tint = SmoothColors.Accent,
+                modifier = Modifier.size(16.dp),
+            )
+            else -> Icon(
+                imageVector = SmoothIcons.Download,
+                contentDescription = "Download",
+                tint = SmoothColors.TextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 
@@ -751,8 +781,7 @@ private fun ExtraFileRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 10.dp)
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
             .clickable(onClick = onPlay)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -782,7 +811,7 @@ private fun ExtraFileRow(
             )
             if (metaLine.isNotBlank()) {
                 Spacer(Modifier.height(3.dp))
-                Text(metaLine, color = SmoothColors.TextSecondary, fontSize = 12.sp)
+                Text(metaLine, color = SmoothColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -803,40 +832,61 @@ private fun SeriesDetails(
         match?.overview?.takeIf { it.isNotBlank() }?.let { overview ->
             DriveSectionTitle("Overview")
             Spacer(Modifier.height(8.dp))
-            Text(overview, color = SmoothColors.TextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
+                    .padding(14.dp),
+            ) {
+                Text(overview, color = SmoothColors.TextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+            }
             Spacer(Modifier.height(SmoothDimens.SpaceLg))
         }
         DriveSectionTitle("Details")
         Spacer(Modifier.height(SmoothDimens.SpaceMd))
-        DetailRow("Genres", match?.genres.orEmpty().joinToString(", "))
-        DetailRow("Status", match?.status.orEmpty())
-        DetailRow("First aired", match?.year?.toString().orEmpty())
-        DetailRow(
-            "TMDB rating",
-            driveMetaLine(
-                listOf(
-                    driveRatingText(match?.rating),
-                    match?.voteCount?.takeIf { it > 0 }?.let { "$it votes" },
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        ) {
+            DetailRow("Genres", match?.genres.orEmpty().joinToString(", "))
+            DetailRow("Status", match?.status.orEmpty())
+            DetailRow("First aired", match?.year?.toString().orEmpty())
+            DetailRow(
+                "TMDB rating",
+                driveMetaLine(
+                    listOf(
+                        driveRatingText(match?.rating),
+                        match?.voteCount?.takeIf { it > 0 }?.let { "$it votes" },
+                    ),
                 ),
-            ),
-        )
-        DetailRow("Match", if (match?.tmdbId != null) "Matched on TMDB" else "No TMDB match")
+            )
+            DetailRow("Match", if (match?.tmdbId != null) "Matched on TMDB" else "No TMDB match")
+        }
         Spacer(Modifier.height(SmoothDimens.SpaceLg))
         DriveSectionTitle("In your Drive")
         Spacer(Modifier.height(SmoothDimens.SpaceMd))
-        DetailRow("Episodes", group.episodeCount.toString())
-        DetailRow(
-            "Seasons",
-            group.seasonNumbers.joinToString(", ") { if (it == 0) "Specials" else it.toString() },
-        )
-        DetailRow("Total size", MediaFormat.formatSize(group.totalSizeBytes))
-        DetailRow("Folder branch", group.branch)
-        DetailRow("Duplicate versions", variantCount.toString())
-        DetailRow("Extras", group.extraFileIds.size.toString())
-        DetailRow("Movie files", group.movieFileIds.size.toString())
-        DetailRow("Unclassified files", group.unclassifiedFileIds.size.toString())
-        val knownFiles = libraryGroupFileIds(group).count { filesById.containsKey(it) }
-        if (knownFiles > 0) DetailRow("Files indexed", knownFiles.toString())
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        ) {
+            DetailRow("Episodes", group.episodeCount.toString())
+            DetailRow(
+                "Seasons",
+                group.seasonNumbers.joinToString(", ") { if (it == 0) "Specials" else it.toString() },
+            )
+            DetailRow("Total size", MediaFormat.formatSize(group.totalSizeBytes))
+            DetailRow("Folder branch", group.branch)
+            DetailRow("Duplicate versions", variantCount.toString())
+            DetailRow("Extras", group.extraFileIds.size.toString())
+            DetailRow("Movie files", group.movieFileIds.size.toString())
+            DetailRow("Unclassified files", group.unclassifiedFileIds.size.toString())
+            val knownFiles = libraryGroupFileIds(group).count { filesById.containsKey(it) }
+            if (knownFiles > 0) DetailRow("Files indexed", knownFiles.toString())
+        }
     }
 }
 
@@ -852,13 +902,14 @@ internal fun DetailRow(label: String, value: String) {
             text = label,
             color = SmoothColors.TextTertiary,
             fontSize = 13.sp,
-            modifier = Modifier.width(150.dp),
+            modifier = Modifier.weight(0.38f),
         )
+        Spacer(Modifier.width(10.dp))
         Text(
             text = value,
             color = SmoothColors.TextMain,
             fontSize = 13.sp,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(0.62f),
         )
     }
 }

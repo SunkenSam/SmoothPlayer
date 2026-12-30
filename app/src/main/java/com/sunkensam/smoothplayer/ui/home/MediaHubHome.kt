@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -73,26 +74,21 @@ import com.sunkensam.smoothplayer.ui.components.BitmapOrPlaceholder
 import com.sunkensam.smoothplayer.ui.drive.TmdbArtwork
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
+import com.sunkensam.smoothplayer.ui.theme.frostedGlass
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Media Hub Home (v3.2.2, HTML "Content Area Redesign" spec): hero +
- * Your Library in the main column, one frosted right-rail panel
- * (Continue Watching queue / Downloaded / Recently Added), floating
- * filter dock, collapsible panel with a MENUS edge tab. HOME tab only;
- * every other tab keeps the previous grid. Real data: history drives
- * the hero/queue, local videos the library/clips/recent, Drive history
- * + downloaded clubs the Drive/Offline views. Blur is approximated
- * with translucent black frosted surfaces (no backdrop blur in
- * Compose) over the existing theme canvas/glows.
+ * Media Hub Home: hero + Your Library in the main column, frosted right-rail
+ * panel (Continue Watching queue / Downloaded / Recently Added), floating
+ * frosted filter dock, collapsible panel with a MENUS edge tab.
  */
 
-private val Zinc300 = Color(0xFFD4D4D8)
-private val Zinc400 = Color(0xFFA1A1AA)
-private val Zinc500 = Color(0xFF71717A)
-private val SkyBar = Color(0xFF38BDF8)
+private val Zinc300 get() = SmoothColors.TextSecondary
+private val Zinc400 get() = SmoothColors.TextSecondary
+private val Zinc500 get() = SmoothColors.TextTertiary
+private val SkyBar get() = SmoothColors.Accent
 
 private enum class DockFilter(val label: String) {
     ALL("All"), DRIVE("Drive"), LOCAL("Local Clips"), OFFLINE("Offline Ready"),
@@ -288,71 +284,91 @@ internal fun MediaHubHome(
 
         @Composable
         fun LibraryHeader() {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Your Library",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SmoothColors.TextMain,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("${library.size}", fontSize = 13.sp, color = Zinc500)
-                Spacer(Modifier.weight(1f))
-                // Live filter pill (glass).
+            val compactHeader = width < 640.dp
+            @Composable
+            fun Controls(fillSearch: Boolean) {
                 Row(
-                    modifier = Modifier
-                        .width(if (width >= 640.dp) 208.dp else 150.dp)
-                        .height(38.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.35f))
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
-                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (fillSearch) Modifier.fillMaxWidth() else Modifier,
                 ) {
-                    Icon(SmoothIcons.Search, null, tint = Zinc400, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(8.dp))
-                    BasicTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = SmoothColors.TextMain, fontSize = 13.sp),
-                        cursorBrush = SolidColor(SmoothColors.Accent),
-                        modifier = Modifier.weight(1f),
-                        decorationBox = { inner ->
-                            if (query.isEmpty()) {
-                                Text("Filter library...", fontSize = 13.sp, color = Zinc500, maxLines = 1)
+                    Row(
+                        modifier = (if (fillSearch) Modifier.weight(1f) else Modifier.width(208.dp))
+                            .height(38.dp)
+                            .frostedGlass(CircleShape)
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(SmoothIcons.Search, null, tint = SmoothColors.Accent, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(8.dp))
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = SmoothColors.TextMain, fontSize = 13.sp),
+                            cursorBrush = SolidColor(SmoothColors.Accent),
+                            modifier = Modifier.weight(1f),
+                            decorationBox = { inner ->
+                                if (query.isEmpty()) {
+                                    Text("Filter library…", fontSize = 13.sp, color = Zinc500, maxLines = 1)
+                                }
+                                inner()
+                            },
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .frostedGlass(CircleShape)
+                            .padding(3.dp),
+                    ) {
+                        listOf(true to SmoothIcons.Grid, false to SmoothIcons.List).forEach { (isGrid, icon) ->
+                            val active = gridMode == isGrid
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(if (active) SmoothColors.Accent else Color.Transparent)
+                                    .clickable { gridMode = isGrid },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    icon,
+                                    contentDescription = if (isGrid) "Grid view" else "List view",
+                                    tint = if (active) SmoothColors.OnAccent else Zinc400,
+                                    modifier = Modifier.size(17.dp),
+                                )
                             }
-                            inner()
-                        },
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                // Grid / list toggle (glass pill).
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.35f))
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
-                        .padding(4.dp),
-                ) {
-                    listOf(true to SmoothIcons.Grid, false to SmoothIcons.List).forEach { (isGrid, icon) ->
-                        val active = gridMode == isGrid
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(if (active) SmoothColors.Accent else Color.Transparent)
-                                .clickable { gridMode = isGrid },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                icon,
-                                contentDescription = if (isGrid) "Grid view" else "List view",
-                                tint = if (active) SmoothColors.OnAccent else Zinc400,
-                                modifier = Modifier.size(17.dp),
-                            )
                         }
                     }
+                }
+            }
+
+            if (compactHeader) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Your Library",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SmoothColors.TextMain,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("${library.size}", fontSize = 13.sp, color = Zinc500)
+                    }
+                    Controls(fillSearch = true)
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Your Library",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SmoothColors.TextMain,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("${library.size}", fontSize = 13.sp, color = Zinc500)
+                    Spacer(Modifier.weight(1f))
+                    Controls(fillSearch = false)
                 }
             }
         }
@@ -551,23 +567,20 @@ internal fun MediaHubHome(
             }
         }
 
-        // Collapsed: floating right-edge MENUS tab.
+        // Collapsed: floating frosted right-edge MENUS tab.
         if (!panelOpen) {
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .clip(RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
-                    .background(Color.Black.copy(alpha = 0.48f))
-                    .border(
-                        1.dp,
-                        Color.White.copy(alpha = 0.10f),
-                        RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
+                    .frostedGlass(
+                        shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
+                        elevated = true,
                     )
                     .clickable { panelOpen = true }
                     .padding(horizontal = 9.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(SmoothIcons.PanelRight, "Open menus", tint = SmoothColors.TextMain, modifier = Modifier.size(18.dp))
+                Icon(SmoothIcons.PanelRight, "Open menus", tint = SmoothColors.Accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.height(8.dp))
                 "MENUS".forEach { ch ->
                     Text(
@@ -575,22 +588,21 @@ internal fun MediaHubHome(
                         fontSize = 10.sp,
                         lineHeight = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Zinc300,
+                        color = SmoothColors.TextMain,
                     )
                 }
             }
         }
 
-        // Floating filter dock.
+        // Floating frosted filter dock (scroll-safe on narrow phones).
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 18.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.48f))
-                .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
-                .padding(6.dp),
+                .padding(horizontal = 12.dp, vertical = 16.dp)
+                .frostedGlass(shape = CircleShape, elevated = true)
+                .horizontalScroll(rememberScrollState())
+                .padding(5.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             DockFilter.entries.forEach { f ->
@@ -601,15 +613,17 @@ internal fun MediaHubHome(
                         .background(if (active) SmoothColors.Accent else Color.Transparent)
                         .clickable { dockName = f.name }
                         .padding(
-                            horizontal = if (width >= 640.dp) 18.dp else 11.dp,
+                            horizontal = if (width >= 640.dp) 18.dp else 13.dp,
                             vertical = 9.dp,
                         ),
                 ) {
                     Text(
-                        f.label,
+                        if (width < 420.dp && f == DockFilter.OFFLINE) "Offline"
+                        else if (width < 420.dp && f == DockFilter.LOCAL) "Local"
+                        else f.label,
                         fontSize = if (width >= 640.dp) 13.sp else 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (active) SmoothColors.OnAccent else Zinc300,
+                        color = if (active) SmoothColors.OnAccent else SmoothColors.TextSecondary,
                         maxLines = 1,
                     )
                 }
@@ -723,9 +737,7 @@ private fun MediaHubHero(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = if (large) 360.dp else 330.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color.Black.copy(alpha = 0.45f))
-            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(22.dp)),
+            .frostedGlass(RoundedCornerShape(22.dp)),
     ) {
         // Backdrop, crop anchored right.
         if (driveId != null) {
@@ -880,18 +892,19 @@ private fun MediaHubHero(
                         modifier = Modifier
                             .height(42.dp)
                             .clip(CircleShape)
-                            .background(Color.White)
+                            .background(SmoothColors.Accent)
+                            .border(1.dp, SmoothColors.AccentBright.copy(alpha = 0.6f), CircleShape)
                             .clickable(onClick = onPlay)
                             .padding(horizontal = 22.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(SmoothIcons.Play, null, tint = Color.Black, modifier = Modifier.size(17.dp))
+                        Icon(SmoothIcons.Play, null, tint = SmoothColors.OnAccent, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             if (entry.finished) "Watch again" else "Play",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.Black,
+                            color = SmoothColors.OnAccent,
                         )
                     }
                     Spacer(Modifier.width(10.dp))
@@ -917,18 +930,14 @@ private fun MediaHubHero(
                                 .weight(1f)
                                 .height(4.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.15f)),
+                                .background(SmoothColors.TrackBg),
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(entry.progressFraction)
                                     .fillMaxHeight()
                                     .clip(CircleShape)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(SmoothColors.BarFrom, SmoothColors.BarTo),
-                                        ),
-                                    ),
+                                    .background(SmoothColors.progressBrush()),
                             )
                         }
                         Spacer(Modifier.width(10.dp))
@@ -956,14 +965,10 @@ private fun HeroCircle(
     Box(
         modifier = Modifier
             .size(40.dp)
-            .clip(CircleShape)
-            .background(
-                if (active) SmoothColors.AccentSoft else Color.Black.copy(alpha = 0.35f),
-            )
-            .border(
-                1.dp,
-                if (active) SmoothColors.AccentBorder else Color.White.copy(alpha = 0.15f),
-                CircleShape,
+            .frostedGlass(
+                shape = CircleShape,
+                accent = active,
+                borderColor = if (active) SmoothColors.AccentBorder else null,
             )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -971,7 +976,7 @@ private fun HeroCircle(
         Icon(
             icon,
             contentDescription = desc,
-            tint = if (active) SmoothColors.AccentBright else Color.White,
+            tint = if (active) SmoothColors.AccentBright else SmoothColors.TextMain,
             modifier = Modifier.size(19.dp),
         )
     }
@@ -1068,9 +1073,7 @@ private fun MediaHubLibCard(
     if (listMode) {
         Row(
             modifier = modifier
-                .clip(shape)
-                .background(Color.Black.copy(alpha = 0.45f))
-                .border(1.dp, Color.White.copy(alpha = 0.06f), shape)
+                .frostedGlass(shape)
                 .clickable(onClick = onClick)
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1105,7 +1108,7 @@ private fun MediaHubLibCard(
                 }
             }
             Box(
-                modifier = Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onMore),
+                modifier = Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onMore),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(SmoothIcons.MoreHoriz, "More options", tint = Zinc400, modifier = Modifier.size(20.dp))
@@ -1115,9 +1118,7 @@ private fun MediaHubLibCard(
     }
     Column(
         modifier = modifier
-            .clip(shape)
-            .background(Color.Black.copy(alpha = 0.45f))
-            .border(1.dp, Color.White.copy(alpha = 0.06f), shape)
+            .frostedGlass(shape)
             .clickable(onClick = onClick),
     ) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
@@ -1219,13 +1220,11 @@ private fun PanelSectionHeader(
 private fun CollapsePill(onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.35f))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+            .frostedGlass(CircleShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
     ) {
-        Text("Collapse", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Zinc300)
+        Text("Collapse", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SmoothColors.TextMain)
     }
 }
 
@@ -1234,8 +1233,8 @@ private fun PanelDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(1.dp)
-            .background(Color.White.copy(alpha = 0.06f)),
+            .height(0.75.dp)
+            .background(SmoothColors.Divider),
     )
 }
 
@@ -1255,7 +1254,7 @@ private fun HistoryThumb(
             else viewModel.loadHeroFrame(Uri.parse(entry.uri), entry.positionMs, entry.durationMs, true)
         }
     }
-    Box(modifier = modifier.background(Color.Black.copy(alpha = 0.35f))) {
+    Box(modifier = modifier.background(SmoothColors.CardElevated)) {
         if (driveId != null) {
             TmdbArtwork(
                 url = TmdbImages.stillUrl(art?.episodeStillPath)
@@ -1307,16 +1306,7 @@ private fun MediaHubPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color.Black.copy(alpha = 0.36f),
-                        Color.Black.copy(alpha = 0.52f),
-                    ),
-                ),
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+            .frostedGlass(shape, elevated = false)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {

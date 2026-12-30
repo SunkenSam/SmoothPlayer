@@ -22,6 +22,7 @@ data class AppSettings(
     val rememberScope: RememberScope = RememberScope.VIDEO,
     val lastSeenLibraryTimeSec: Long = 0L,
     val themePresetId: String = "white",
+    val glassStyleId: String = "frosted",
     val uiScalePercent: Int = 100,
     val driveSyncEnabled: Boolean = false,
 )
@@ -65,6 +66,7 @@ class SettingsStore(context: Context) {
             rememberScope = RememberScope.entries.getOrElse(prefs.getInt("remember_scope", RememberScope.VIDEO.ordinal)) { RememberScope.VIDEO },
             lastSeenLibraryTimeSec = prefs.getLong("last_seen_lib_sec", 0L),
             themePresetId = prefs.getString("theme_preset_id", "white") ?: "white",
+            glassStyleId = prefs.getString("glass_style_id", "frosted") ?: "frosted",
             uiScalePercent = prefs.getInt("ui_scale_percent", 100).coerceIn(75, 130),
             driveSyncEnabled = prefs.getBoolean("drive_sync_enabled", false),
         )
@@ -90,6 +92,7 @@ class SettingsStore(context: Context) {
             .putInt("remember_scope", next.rememberScope.ordinal)
             .putLong("last_seen_lib_sec", next.lastSeenLibraryTimeSec)
             .putString("theme_preset_id", next.themePresetId)
+            .putString("glass_style_id", next.glassStyleId)
             .putInt("ui_scale_percent", next.uiScalePercent)
             .putBoolean("drive_sync_enabled", next.driveSyncEnabled)
             .apply()
@@ -111,6 +114,7 @@ class SettingsStore(context: Context) {
     fun setRememberScope(scope: RememberScope) = update { it.copy(rememberScope = scope) }
     fun markLibrarySeen(sec: Long = System.currentTimeMillis() / 1000L) = update { it.copy(lastSeenLibraryTimeSec = sec) }
     fun setThemePresetId(id: String) = update { it.copy(themePresetId = id) }
+    fun setGlassStyleId(id: String) = update { it.copy(glassStyleId = id) }
     fun setUiScalePercent(pct: Int) = update { it.copy(uiScalePercent = pct.coerceIn(75, 130)) }
     fun setDriveSyncEnabled(enabled: Boolean) = update { it.copy(driveSyncEnabled = enabled) }
 

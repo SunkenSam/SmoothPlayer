@@ -3,34 +3,43 @@ package com.sunkensam.smoothplayer.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,14 +49,20 @@ import com.sunkensam.smoothplayer.data.drive.DownloadRecord
 import com.sunkensam.smoothplayer.data.drive.DownloadState
 import com.sunkensam.smoothplayer.data.drive.DriveFileItem
 import com.sunkensam.smoothplayer.ui.components.RoundIconAction
+import com.sunkensam.smoothplayer.ui.components.SmoothChip
+import com.sunkensam.smoothplayer.ui.components.ThinDivider
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
+import com.sunkensam.smoothplayer.ui.theme.frostedGlass
+
+private enum class SearchScope(val label: String) {
+    ALL("All"), DOWNLOADED("Downloaded"), DRIVE("Drive"), DEVICE("Device"),
+}
 
 /**
- * One unified offline search screen (Plan 2, Phase 10):
- * Groups results into Downloaded, Drive, and On this device.
- * A downloaded Drive file appears ONCE (under Downloaded with badge).
+ * Unified offline search screen with frosted pinned header, scope filter chips,
+ * keyboard-safe imePadding, and frosted result cards.
  */
 @Composable
 fun UnifiedSearchScreen(
@@ -61,6 +76,7 @@ fun UnifiedSearchScreen(
     onPlayLocal: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var scope by remember { mutableStateOf(SearchScope.ALL) }
     val q = query.trim().lowercase()
     val downloadedDone = remember(downloads, q) {
         val all = downloads.filter { it.state == DownloadState.DONE }
@@ -89,84 +105,107 @@ fun UnifiedSearchScreen(
         }.take(60)
     }
 
+    val showDl = (scope == SearchScope.ALL || scope == SearchScope.DOWNLOADED) && downloadedDone.isNotEmpty()
+    val showDrv = (scope == SearchScope.ALL || scope == SearchScope.DRIVE) && driveMatches.isNotEmpty()
+    val showDev = (scope == SearchScope.ALL || scope == SearchScope.DEVICE) && deviceMatches.isNotEmpty()
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .padding(horizontal = SmoothDimens.SpaceLg),
+            .imePadding(),
     ) {
-        Spacer(Modifier.height(SmoothDimens.SpaceMd))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RoundIconAction(
-                icon = SmoothIcons.ArrowBack,
-                contentDescription = "Back",
-                onClick = onBack,
-                background = SmoothColors.GlassFill,
-            )
-            Spacer(Modifier.width(10.dp))
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(46.dp)
-                    .clip(CircleShape)
-                    .background(SmoothColors.Card)
-                    .border(1.dp, SmoothColors.Outline, CircleShape)
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(SmoothIcons.Search, null, tint = SmoothColors.Accent, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
-                        Text("Search downloads, Drive, device…", color = SmoothColors.TextTertiary, fontSize = 14.sp)
+        // Frosted pinned header
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(SmoothColors.SheetBgSolid.copy(alpha = 0.88f), SmoothColors.GlassBot.copy(alpha = 0.68f)),
+                    ),
+                )
+                .statusBarsPadding()
+                .padding(horizontal = SmoothDimens.SpaceLg, vertical = SmoothDimens.SpaceMd),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RoundIconAction(
+                    icon = SmoothIcons.ArrowBack,
+                    contentDescription = "Back",
+                    onClick = onBack,
+                    modifier = Modifier.frostedGlass(CircleShape),
+                )
+                Spacer(Modifier.width(10.dp))
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .frostedGlass(CircleShape, elevated = true)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(SmoothIcons.Search, null, tint = SmoothColors.Accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (query.isEmpty()) {
+                            Text("Search downloads, Drive, device…", color = SmoothColors.TextTertiary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            singleLine = true,
+                            textStyle = TextStyle(color = SmoothColors.TextMain, fontSize = 14.sp),
+                            cursorBrush = SolidColor(SmoothColors.Accent),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
-                        textStyle = TextStyle(color = SmoothColors.TextMain, fontSize = 14.sp),
-                        cursorBrush = SolidColor(SmoothColors.Accent),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (query.isNotEmpty()) {
+                        RoundIconAction(
+                            icon = SmoothIcons.Close,
+                            contentDescription = "Clear search",
+                            onClick = { onQueryChange("") },
+                            size = 32.dp,
+                        )
+                    }
                 }
-                if (query.isNotEmpty()) {
-                    RoundIconAction(
-                        icon = SmoothIcons.Close,
-                        contentDescription = "Clear search",
-                        onClick = { onQueryChange("") },
-                        size = 30.dp,
-                    )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SearchScope.entries.forEach { s ->
+                    SmoothChip(label = s.label, selected = scope == s, onClick = { scope = s })
                 }
             }
         }
-        Spacer(Modifier.height(SmoothDimens.SpaceLg))
+        ThinDivider()
 
         LazyColumn(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(horizontal = SmoothDimens.SpaceLg, vertical = SmoothDimens.SpaceMd),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (q.isEmpty()) {
                 item {
-                    Text(
-                        text = "Search across Downloaded, Drive index, and local files — works offline.",
-                        color = SmoothColors.TextSecondary,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(top = 12.dp),
+                    SearchEmptyHint(
+                        icon = SmoothIcons.Search,
+                        title = "Find anything offline",
+                        subtitle = "Search across Downloaded files, your Drive index, and local media on this device.",
                     )
                 }
-            } else if (downloadedDone.isEmpty() && driveMatches.isEmpty() && deviceMatches.isEmpty()) {
+            } else if (!showDl && !showDrv && !showDev) {
                 item {
-                    Text(
-                        text = "No matches for \"$query\".",
-                        color = SmoothColors.TextSecondary,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(top = 16.dp),
+                    SearchEmptyHint(
+                        icon = SmoothIcons.Search,
+                        title = "No matches found",
+                        subtitle = "Try another keyword or switch filter scope for \"$query\".",
                     )
                 }
             }
 
-            if (downloadedDone.isNotEmpty()) {
-                item { SearchSectionHeader("Downloaded") }
+            if (showDl) {
+                item { SearchSectionHeader("Downloaded", downloadedDone.size) }
                 items(downloadedDone, key = { "dl:${it.fileId}" }) { rec ->
                     SearchResultRow(
                         icon = SmoothIcons.Download,
@@ -178,8 +217,8 @@ fun UnifiedSearchScreen(
                 }
             }
 
-            if (driveMatches.isNotEmpty()) {
-                item { SearchSectionHeader("Drive") }
+            if (showDrv) {
+                item { SearchSectionHeader("Drive", driveMatches.size) }
                 items(driveMatches, key = { "drv:${it.fileId}" }) { file ->
                     SearchResultRow(
                         icon = SmoothIcons.Cloud,
@@ -191,8 +230,8 @@ fun UnifiedSearchScreen(
                 }
             }
 
-            if (deviceMatches.isNotEmpty()) {
-                item { SearchSectionHeader("On this device") }
+            if (showDev) {
+                item { SearchSectionHeader("On this device", deviceMatches.size) }
                 items(deviceMatches, key = { "loc:${it.uriString}" }) { item ->
                     SearchResultRow(
                         icon = if (item.isVideo) SmoothIcons.Video else SmoothIcons.Audio,
@@ -209,15 +248,64 @@ fun UnifiedSearchScreen(
 }
 
 @Composable
-private fun SearchSectionHeader(label: String) {
-    Text(
-        text = label,
-        fontFamily = FontFamily.Serif,
-        fontSize = 18.sp,
-        fontWeight = FontWeight.Bold,
-        color = SmoothColors.TextMain,
+private fun SearchEmptyHint(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 40.dp)
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(SmoothColors.AccentSoft)
+                .border(1.dp, SmoothColors.AccentBorder, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = SmoothColors.Accent, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(title, color = SmoothColors.TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(subtitle, color = SmoothColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun SearchSectionHeader(label: String, count: Int) {
+    Row(
         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(15.dp)
+                .clip(CircleShape)
+                .background(SmoothColors.Accent),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = SmoothColors.TextMain,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "$count",
+            fontSize = 12.sp,
+            color = SmoothColors.TextTertiary,
+            fontWeight = FontWeight.Medium,
+        )
+    }
 }
 
 @Composable
@@ -231,18 +319,17 @@ private fun SearchResultRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
-            .border(1.dp, SmoothColors.Outline, RoundedCornerShape(SmoothDimens.CardRadius))
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(40.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(SmoothColors.CardElevated),
+                .background(SmoothColors.AccentSoft)
+                .border(1.dp, SmoothColors.AccentBorder.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, null, tint = SmoothColors.Accent, modifier = Modifier.size(18.dp))
@@ -260,10 +347,12 @@ private fun SearchResultRow(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(SmoothColors.AccentSoft)
+                    .border(1.dp, SmoothColors.AccentBorder.copy(alpha = 0.5f), CircleShape)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
-                Text(badge, color = SmoothColors.Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(badge, color = SmoothColors.Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
         }
     }
 }
+

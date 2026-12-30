@@ -195,7 +195,7 @@ fun SmoothSeekBar(
             }
             val clamped = value.coerceIn(0f, 1f)
             drawRoundRect(
-                color = SmoothColors.Accent,
+                brush = SmoothColors.progressBrush(),
                 topLeft = Offset(pad, cy - h / 2f),
                 size = Size(usableW * clamped, h),
                 cornerRadius = corner,
@@ -231,15 +231,22 @@ fun SmoothChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bg = if (selected) SmoothColors.Accent else SmoothColors.GlassFill
-    val border = if (selected) SmoothColors.Accent else SmoothColors.GlassBorder
     val txt = if (selected) SmoothColors.OnAccent else SmoothColors.TextSecondary
     Box(
         modifier = modifier
             .height(38.dp)
             .clip(CircleShape)
-            .background(bg)
-            .border(1.dp, border, CircleShape)
+            .then(
+                if (selected) {
+                    Modifier
+                        .background(SmoothColors.Accent, CircleShape)
+                        .border(1.dp, SmoothColors.AccentBright.copy(alpha = 0.6f), CircleShape)
+                } else {
+                    Modifier
+                        .background(SmoothColors.glassBrush(elevated = false), CircleShape)
+                        .border(1.dp, SmoothColors.rimBrush(accent = false), CircleShape)
+                },
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
@@ -299,10 +306,10 @@ fun ResetActionButton(onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .clip(CircleShape)
-            .background(SmoothColors.GlassFill)
-            .border(1.dp, SmoothColors.GlassBorder, CircleShape)
+            .background(SmoothColors.glassBrush(elevated = false), CircleShape)
+            .border(1.dp, SmoothColors.rimBrush(accent = false), CircleShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {

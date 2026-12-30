@@ -137,8 +137,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val preset = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(state.settings.themePresetId)
+            val glassStyle = com.sunkensam.smoothplayer.ui.theme.GlassStyle.fromId(state.settings.glassStyleId)
             SmoothPlayerTheme(
                 preset = preset,
+                glassStyle = glassStyle,
                 uiScalePercent = state.settings.uiScalePercent,
             ) {
                 com.sunkensam.smoothplayer.ui.theme.AmbientBackground {

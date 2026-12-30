@@ -297,7 +297,10 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             val savedPreset = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(
                 app.settingsStore.settings.value.themePresetId,
             )
-            SmoothPlayerTheme(preset = savedPreset) {
+            val savedGlass = com.sunkensam.smoothplayer.ui.theme.GlassStyle.fromId(
+                app.settingsStore.settings.value.glassStyleId,
+            )
+            SmoothPlayerTheme(preset = savedPreset, glassStyle = savedGlass) {
                 val state by uiState.collectAsState()
                 PlayerScreen(
                     state = state,

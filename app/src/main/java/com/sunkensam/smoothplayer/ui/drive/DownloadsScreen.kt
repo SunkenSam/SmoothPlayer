@@ -32,8 +32,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,9 +51,11 @@ import com.sunkensam.smoothplayer.data.drive.progressFraction
 import com.sunkensam.smoothplayer.data.HomeTab
 import com.sunkensam.smoothplayer.ui.components.RoundIconAction
 import com.sunkensam.smoothplayer.ui.components.SmoothSideRail
+import com.sunkensam.smoothplayer.ui.components.ThinDivider
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
+import com.sunkensam.smoothplayer.ui.theme.frostedGlass
 import java.util.Locale
 
 /**
@@ -154,64 +158,76 @@ fun DownloadsScreen(
             )
         }
         Column(modifier = Modifier.weight(1f).fillMaxSize()) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = SmoothDimens.SpaceLg, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(SmoothColors.SheetBgSolid.copy(alpha = 0.88f), SmoothColors.GlassBot.copy(alpha = 0.65f)),
+                        ),
+                    ),
             ) {
-                RoundIconAction(
-                    icon = SmoothIcons.ArrowBack,
-                    contentDescription = "Back",
-                    onClick = onBack,
-                    background = SmoothColors.GlassFill,
-                )
-                Spacer(Modifier.width(SmoothDimens.SpaceMd))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Downloads",
-                        color = SmoothColors.TextMain,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = SmoothDimens.SpaceLg, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RoundIconAction(
+                        icon = SmoothIcons.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = onBack,
+                        modifier = Modifier.frostedGlass(CircleShape),
                     )
-                    if (summary.isNotBlank()) {
-                        Text(summary, color = SmoothColors.TextSecondary, fontSize = 12.sp)
+                    Spacer(Modifier.width(SmoothDimens.SpaceMd))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Downloads",
+                            color = SmoothColors.TextMain,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (summary.isNotBlank()) {
+                            Text(summary, color = SmoothColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .frostedGlass(CircleShape)
+                            .clickable(onClick = onOpenStorage)
+                            .padding(horizontal = 13.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = "Storage",
+                            color = SmoothColors.Accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(SmoothColors.GlassFill)
-                        .border(1.dp, SmoothColors.Outline, CircleShape)
-                        .clickable(onClick = onOpenStorage)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        text = "Storage",
-                        color = SmoothColors.Accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+                ThinDivider()
             }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = SmoothDimens.SpaceLg),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(top = SmoothDimens.SpaceMd),
         ) {
         if (downloads.isEmpty()) {
             item(key = "empty") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = SmoothDimens.Space2xl),
+                        .padding(vertical = SmoothDimens.Space2xl)
+                        .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
+                        .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(
                         SmoothIcons.Download,
                         contentDescription = null,
-                        tint = SmoothColors.TextTertiary,
+                        tint = SmoothColors.Accent.copy(alpha = 0.75f),
                         modifier = Modifier.size(40.dp),
                     )
                     Spacer(Modifier.height(SmoothDimens.SpaceMd))
@@ -220,12 +236,14 @@ fun DownloadsScreen(
                         color = SmoothColors.TextMain,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Downloads you start from the Drive library will show up here.",
                         color = SmoothColors.TextSecondary,
                         fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
@@ -243,11 +261,9 @@ fun DownloadsScreen(
                     if (hasPausable) {
                         Row(
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(SmoothColors.GlassFill)
-                                .border(1.dp, SmoothColors.GlassBorder, CircleShape)
+                                .frostedGlass(CircleShape)
                                 .clickable(onClick = onPauseAll)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
@@ -424,10 +440,9 @@ private fun ActiveDownloadRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 6.dp)
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(bottom = 8.dp)
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
+            .padding(horizontal = 11.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
             DownloadArtwork(
@@ -487,7 +502,7 @@ private fun ActiveDownloadRow(
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when (record.state) {
                     DownloadState.DOWNLOADING, DownloadState.QUEUED, DownloadState.VERIFYING ->
                         DownloadAction(SmoothIcons.Pause, "Pause", onPause)
@@ -518,10 +533,9 @@ private fun DownloadedClubBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 6.dp)
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(bottom = 8.dp)
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
+            .padding(horizontal = 11.dp, vertical = 10.dp),
     ) {
         Row(
             modifier = Modifier
@@ -671,9 +685,7 @@ private fun DownloadAction(icon: ImageVector, description: String, onClick: () -
     Box(
         modifier = Modifier
             .size(38.dp)
-            .clip(CircleShape)
-            .background(SmoothColors.GlassFill)
-            .border(1.dp, SmoothColors.GlassBorder, CircleShape)
+            .frostedGlass(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -696,7 +708,7 @@ private fun ConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SmoothColors.CardElevated,
+        containerColor = SmoothColors.SheetBgSolid,
         title = { Text(title, color = SmoothColors.TextMain, fontWeight = FontWeight.Bold) },
         text = { Text(body, color = SmoothColors.TextSecondary, fontSize = 14.sp) },
         confirmButton = {

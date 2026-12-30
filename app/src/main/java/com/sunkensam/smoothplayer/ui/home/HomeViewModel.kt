@@ -280,6 +280,7 @@ class HomeViewModel(
     fun setAutoPlayNext(enabled: Boolean) = settingsStore.setAutoPlayNext(enabled)
     fun setBackgroundAudio(enabled: Boolean) = settingsStore.setBackgroundAudio(enabled)
     fun setThemePresetId(id: String) = settingsStore.setThemePresetId(id)
+    fun setGlassStyleId(id: String) = settingsStore.setGlassStyleId(id)
     fun setUiScalePercent(pct: Int) = settingsStore.setUiScalePercent(pct)
     fun setDriveSyncEnabled(enabled: Boolean) = settingsStore.setDriveSyncEnabled(enabled)
     fun markWatched(uri: String, watched: Boolean, durationMs: Long = 0L) =

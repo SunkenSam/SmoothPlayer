@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +53,7 @@ import com.sunkensam.smoothplayer.ui.components.SmoothSeekBar
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
+import com.sunkensam.smoothplayer.ui.theme.frostedGlass
 import kotlin.math.abs
 
 interface PlayerScreenCallbacks {
@@ -576,10 +578,9 @@ fun PlayerScreen(
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .displayCutoutPadding()
                     .padding(top = 24.dp)
-                    .clip(CircleShape)
-                    .background(SmoothColors.BadgeBg)
-                    .border(1.dp, SmoothColors.AccentBorder, CircleShape)
+                    .frostedGlass(CircleShape, accent = true, borderColor = SmoothColors.AccentBorder)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -593,12 +594,10 @@ fun PlayerScreen(
                 )
             }
         } else if (state.hudMessage != null && state.swipeSeekPreview == null) {
-            // Standard HUD message (cancels old timer cleanly in Activity)
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SmoothColors.BadgeBg)
+                    .frostedGlass(RoundedCornerShape(12.dp))
                     .padding(horizontal = 18.dp, vertical = 10.dp),
             ) {
                 Text(state.hudMessage, color = SmoothColors.TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -622,9 +621,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(24.dp)
-                    .clip(RoundedCornerShape(SmoothDimens.GlassRadius))
-                    .background(SmoothColors.DrawerBg)
-                    .border(1.dp, SmoothColors.GlassBorder, RoundedCornerShape(SmoothDimens.GlassRadius))
+                    .frostedGlass(RoundedCornerShape(SmoothDimens.GlassRadius), elevated = true)
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -640,12 +637,11 @@ fun PlayerScreen(
                             .clickable(onClick = callbacks::onBack)
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                     ) {
-                        Text("Go back", color = SmoothColors.TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("Go back", color = SmoothColors.OnAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(SmoothColors.GlassFill)
+                            .frostedGlass(CircleShape)
                             .clickable(onClick = callbacks::onDismissError)
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                     ) {
@@ -655,15 +651,25 @@ fun PlayerScreen(
             }
         }
 
-        // Skip intro pill (Phase 10)
+        val promptTitle = state.upNextPromptTitle ?: state.autoPlayNextItem?.cleanTitle
+        val promptSub = state.upNextPromptSubtitle
+        val promptCountdown = state.upNextPromptCountdownSec ?: state.autoPlayCountdownSec
+        val showUpNext = promptTitle != null && !state.showStillWatching
+        val upNextBottom = if (state.controlsVisible) 128.dp else 32.dp
+        val skipIntroBottom = when {
+            showUpNext && state.controlsVisible -> 208.dp
+            showUpNext -> 112.dp
+            state.controlsVisible -> 128.dp
+            else -> 36.dp
+        }
+
+        // Skip intro pill (stacked cleanly above Up next & bottom controls)
         if (state.skipIntroEndSec != null && !state.locked && !state.drawerOpen) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = sidePad, bottom = if (state.controlsVisible) 136.dp else 44.dp)
-                    .clip(CircleShape)
-                    .background(SmoothColors.CardElevated.copy(alpha = 0.94f))
-                    .border(1.dp, SmoothColors.Accent, CircleShape)
+                    .padding(end = sidePad, bottom = skipIntroBottom)
+                    .frostedGlass(CircleShape, elevated = true, borderColor = SmoothColors.Accent)
                     .clickable(onClick = callbacks::onSkipIntro)
                     .padding(horizontal = 18.dp, vertical = 10.dp),
             ) {
@@ -676,22 +682,17 @@ fun PlayerScreen(
             }
         }
 
-        // Up next card: Drive credits/last-20s prompt OR local countdown (Phase 10 & 15)
-        val promptTitle = state.upNextPromptTitle ?: state.autoPlayNextItem?.cleanTitle
-        val promptSub = state.upNextPromptSubtitle
-        val promptCountdown = state.upNextPromptCountdownSec ?: state.autoPlayCountdownSec
-        if (promptTitle != null && !state.showStillWatching) {
+        // Up next card (phone-safe width, never overlaps bottom controls)
+        if (showUpNext && promptTitle != null) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = sidePad, bottom = 92.dp)
-                    .clip(RoundedCornerShape(SmoothDimens.GlassRadius))
-                    .background(SmoothColors.DrawerBg)
-                    .border(1.dp, SmoothColors.AccentBorder, RoundedCornerShape(SmoothDimens.GlassRadius))
+                    .padding(start = sidePad, end = sidePad, bottom = upNextBottom)
+                    .frostedGlass(RoundedCornerShape(SmoothDimens.GlassRadius), elevated = true, borderColor = SmoothColors.AccentBorder)
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.width(200.dp)) {
+                Column(modifier = Modifier.weight(1f, fill = false).widthIn(min = 120.dp, max = 210.dp)) {
                     Text(
                         text = if (promptCountdown != null) "UP NEXT IN ${promptCountdown}s" else "UP NEXT",
                         fontSize = 10.sp,
@@ -708,8 +709,7 @@ fun PlayerScreen(
                 Spacer(Modifier.width(10.dp))
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(SmoothColors.GlassFill)
+                        .frostedGlass(CircleShape)
                         .clickable(onClick = callbacks::onCancelAutoPlay)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
@@ -728,15 +728,13 @@ fun PlayerScreen(
             }
         }
 
-        // Still watching? prompt after 3 consecutive auto-plays with no touch (Phase 15)
+        // Still watching? prompt after 3 consecutive auto-plays with no touch
         if (state.showStillWatching) {
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(24.dp)
-                    .clip(RoundedCornerShape(SmoothDimens.GlassRadius))
-                    .background(SmoothColors.DrawerBg)
-                    .border(1.dp, SmoothColors.Outline, RoundedCornerShape(SmoothDimens.GlassRadius))
+                    .frostedGlass(RoundedCornerShape(SmoothDimens.GlassRadius), elevated = true)
                     .padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -756,8 +754,7 @@ fun PlayerScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(SmoothColors.GlassFill)
+                            .frostedGlass(CircleShape)
                             .clickable(onClick = callbacks::onStopWatching)
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                     ) {

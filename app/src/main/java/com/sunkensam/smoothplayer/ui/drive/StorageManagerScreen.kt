@@ -43,9 +43,11 @@ import com.sunkensam.smoothplayer.data.drive.DownloadGroupMeta
 import com.sunkensam.smoothplayer.data.drive.DownloadRecord
 import com.sunkensam.smoothplayer.data.drive.clubDownloads
 import com.sunkensam.smoothplayer.ui.components.RoundIconAction
+import com.sunkensam.smoothplayer.ui.components.ThinDivider
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
+import com.sunkensam.smoothplayer.ui.theme.frostedGlass
 
 /**
  * Storage Manager opened from Downloads (Plan 2, Phase 9):
@@ -76,51 +78,68 @@ fun StorageManagerScreen(
     var confirmDeleteWatched by remember { mutableStateOf(false) }
     var confirmDeleteClub by remember { mutableStateOf<DownloadClub?>(null) }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .padding(horizontal = SmoothDimens.SpaceLg),
-    ) {
-        item(key = "header") {
-            Column {
-                Spacer(Modifier.height(SmoothDimens.SpaceMd))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RoundIconAction(
-                        icon = SmoothIcons.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack,
-                        background = SmoothColors.GlassFill,
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(SmoothColors.SheetBgSolid.copy(alpha = 0.88f), SmoothColors.GlassBot.copy(alpha = 0.65f)),
+                    ),
+                ),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = SmoothDimens.SpaceLg, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundIconAction(
+                    icon = SmoothIcons.ArrowBack,
+                    contentDescription = "Back",
+                    onClick = onBack,
+                    modifier = Modifier.frostedGlass(CircleShape),
+                )
+                Spacer(Modifier.width(SmoothDimens.SpaceMd))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Storage",
+                        color = SmoothColors.TextMain,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
                     )
-                    Spacer(Modifier.width(SmoothDimens.SpaceMd))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Storage",
-                            fontFamily = FontFamily.Serif,
-                            color = SmoothColors.TextMain,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        val meta = driveMetaLine(
-                            listOf(
-                                "${MediaFormat.formatSize(totalUsed).ifBlank { "0 B" }} used",
-                                if (availableBytes > 0L && availableBytes != Long.MAX_VALUE) {
-                                    "${MediaFormat.formatSize(availableBytes)} free"
-                                } else null,
-                            ),
-                        )
-                        Text(meta, color = SmoothColors.TextSecondary, fontSize = 13.sp)
-                    }
+                    val meta = driveMetaLine(
+                        listOf(
+                            "${MediaFormat.formatSize(totalUsed).ifBlank { "0 B" }} used",
+                            if (availableBytes > 0L && availableBytes != Long.MAX_VALUE) {
+                                "${MediaFormat.formatSize(availableBytes)} free"
+                            } else null,
+                        ),
+                    )
+                    Text(meta, color = SmoothColors.TextSecondary, fontSize = 12.sp)
                 }
-                Spacer(Modifier.height(SmoothDimens.SpaceLg))
+            }
+            ThinDivider()
+        }
 
-                if (watchedRecords.isNotEmpty()) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = SmoothDimens.SpaceLg),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(top = SmoothDimens.SpaceMd),
+        ) {
+            if (watchedRecords.isNotEmpty()) {
+                item(key = "watched-banner") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-                            .background(SmoothColors.Card)
-                            .border(1.dp, SmoothColors.Outline, RoundedCornerShape(SmoothDimens.CardRadius))
+                            .padding(bottom = SmoothDimens.SpaceLg)
+                            .frostedGlass(
+                                shape = RoundedCornerShape(SmoothDimens.CardRadius),
+                                borderColor = SmoothColors.Danger.copy(alpha = 0.35f),
+                            )
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -140,120 +159,105 @@ fun StorageManagerScreen(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(SmoothColors.Danger)
+                                .background(SmoothColors.Danger.copy(alpha = 0.16f))
+                                .border(1.dp, SmoothColors.Danger.copy(alpha = 0.55f), CircleShape)
                                 .clickable { confirmDeleteWatched = true }
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                         ) {
                             Text(
                                 text = "Review",
-                                color = SmoothColors.TextMain,
+                                color = SmoothColors.Danger,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
                     }
-                    Spacer(Modifier.height(SmoothDimens.SpaceLg))
                 }
             }
-        }
 
-        if (clubs.isEmpty()) {
-            item(key = "empty") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "No downloaded files using storage yet.",
-                        color = SmoothColors.TextSecondary,
-                        fontSize = 14.sp,
-                    )
-                }
-            }
-        } else {
-            items(clubs, key = { it.clubKey }) { club ->
-                val share = if (totalUsed > 0L) (club.totalSizeBytes.toFloat() / totalUsed.toFloat()).coerceIn(0f, 1f) else 0f
-                val watchedInClub = club.items.count {
-                    watchStates[it.record.fileId]?.watched == true && it.record.fileId !in keepFileIds
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp)
-                        .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-                        .background(SmoothColors.Card)
-                        .border(1.dp, SmoothColors.Outline, RoundedCornerShape(SmoothDimens.CardRadius))
-                        .padding(14.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = club.title,
-                                color = SmoothColors.TextMain,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = driveMetaLine(
-                                    listOf(
-                                        club.seasonLabel,
-                                        club.countLabel,
-                                        if (watchedInClub > 0) "$watchedInClub watched" else null,
-                                    ),
-                                ),
-                                color = SmoothColors.TextSecondary,
-                                fontSize = 12.sp,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = MediaFormat.formatSize(club.totalSizeBytes).ifBlank { "0 B" },
-                            color = SmoothColors.Accent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(SmoothColors.GlassFill)
-                                .clickable { confirmDeleteClub = club },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(SmoothIcons.Delete, "Delete", tint = SmoothColors.Danger, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
+            if (clubs.isEmpty()) {
+                item(key = "empty") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(CircleShape)
-                            .background(SmoothColors.TrackBg),
+                            .padding(vertical = 48.dp)
+                            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(share)
-                                .height(5.dp)
-                                .clip(CircleShape)
-                                .background(SmoothColors.Accent),
+                        Text(
+                            text = "No downloaded files using storage yet.",
+                            color = SmoothColors.TextSecondary,
+                            fontSize = 14.sp,
                         )
                     }
                 }
+            } else {
+                items(clubs, key = { it.clubKey }) { club ->
+                    val share = if (totalUsed > 0L) (club.totalSizeBytes.toFloat() / totalUsed.toFloat()).coerceIn(0f, 1f) else 0f
+                    val watchedInClub = club.items.count {
+                        watchStates[it.record.fileId]?.watched == true && it.record.fileId !in keepFileIds
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
+                            .padding(14.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = club.title,
+                                    color = SmoothColors.TextMain,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = driveMetaLine(
+                                        listOf(
+                                            club.seasonLabel,
+                                            club.countLabel,
+                                            if (watchedInClub > 0) "$watchedInClub watched" else null,
+                                        ),
+                                    ),
+                                    color = SmoothColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = MediaFormat.formatSize(club.totalSizeBytes).ifBlank { "0 B" },
+                                color = SmoothColors.Accent,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .frostedGlass(CircleShape)
+                                    .clickable { confirmDeleteClub = club },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(SmoothIcons.Delete, "Delete", tint = SmoothColors.Danger, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        DriveProgressBar(share)
+                    }
+                }
             }
+            item(key = "pad") { Spacer(Modifier.height(SmoothDimens.Space2xl)) }
         }
-        item(key = "pad") { Spacer(Modifier.height(SmoothDimens.Space2xl)) }
     }
 
     if (confirmDeleteWatched) {
         AlertDialog(
             onDismissRequest = { confirmDeleteWatched = false },
-            containerColor = SmoothColors.CardElevated,
+            containerColor = SmoothColors.SheetBgSolid,
             title = { Text("Delete watched downloads?", color = SmoothColors.TextMain, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -290,7 +294,7 @@ fun StorageManagerScreen(
     confirmDeleteClub?.let { club ->
         AlertDialog(
             onDismissRequest = { confirmDeleteClub = null },
-            containerColor = SmoothColors.CardElevated,
+            containerColor = SmoothColors.SheetBgSolid,
             title = { Text("Delete ${club.title}?", color = SmoothColors.TextMain, fontWeight = FontWeight.Bold) },
             text = {
                 Text(

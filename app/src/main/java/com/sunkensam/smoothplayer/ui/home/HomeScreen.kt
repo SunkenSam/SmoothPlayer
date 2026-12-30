@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -69,6 +71,7 @@ import com.sunkensam.smoothplayer.ui.components.SortBottomSheet
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
+import com.sunkensam.smoothplayer.ui.theme.frostedGlass
 
 @Composable
 fun HomeScreen(
@@ -319,7 +322,9 @@ fun HomeScreen(
             } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding(),
                 contentPadding = PaddingValues(
                     top = statusBarTop + 12.dp,
                     bottom = 36.dp,
@@ -464,16 +469,14 @@ fun HomeScreen(
                         } else if (state.selectedTab in setOf(HomeTab.VIDEOS, HomeTab.AUDIO) || state.folderFilter != null) {
                             Row(
                                 modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(SmoothColors.GlassFill)
-                                    .border(1.dp, SmoothColors.Outline, CircleShape)
+                                    .frostedGlass(CircleShape)
                                     .clickable { showSortSheet = true }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    .padding(horizontal = 13.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(SmoothIcons.Sort, "Sort", tint = SmoothColors.Accent, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(state.settings.sortMode.label, fontSize = 12.sp, color = SmoothColors.TextMain)
+                                Text(state.settings.sortMode.label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = SmoothColors.TextMain)
                             }
                         }
                     }
@@ -706,6 +709,7 @@ fun HomeScreen(
             onRescan = viewModel::rescan,
             onClearHistory = viewModel::clearHistory,
             onThemePreset = viewModel::setThemePresetId,
+            onGlassStyle = viewModel::setGlassStyleId,
             onUiScale = viewModel::setUiScalePercent,
             onDismiss = { showSettingsSheet = false },
         )
@@ -964,7 +968,8 @@ private fun HeroBanner(
                         modifier = Modifier
                             .height(46.dp)
                             .clip(CircleShape)
-                            .background(Color.White)
+                            .background(SmoothColors.Accent)
+                            .border(1.dp, SmoothColors.AccentBright.copy(alpha = 0.6f), CircleShape)
                             .clickable(onClick = onResume)
                             .padding(horizontal = 24.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -972,7 +977,7 @@ private fun HeroBanner(
                         Icon(
                             SmoothIcons.Play,
                             contentDescription = null,
-                            tint = Color.Black,
+                            tint = SmoothColors.OnAccent,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
@@ -980,22 +985,17 @@ private fun HeroBanner(
                             text = if (hero.entry.finished) "Watch again" else "Play",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.Black,
+                            color = SmoothColors.OnAccent,
                         )
                     }
                     Spacer(Modifier.width(10.dp))
                     Box(
                         modifier = Modifier
                             .size(46.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (hero.isWatchLater) SmoothColors.AccentSoft
-                                else SmoothColors.GlassFill,
-                            )
-                            .border(
-                                1.dp,
-                                if (hero.isWatchLater) SmoothColors.Accent else SmoothColors.Outline,
-                                CircleShape,
+                            .frostedGlass(
+                                shape = CircleShape,
+                                accent = hero.isWatchLater,
+                                borderColor = if (hero.isWatchLater) SmoothColors.Accent else null,
                             )
                             .clickable(onClick = onToggleWatchLater),
                         contentAlignment = Alignment.Center,
@@ -1016,9 +1016,7 @@ private fun HeroBanner(
                         Box(
                             modifier = Modifier
                                 .size(46.dp)
-                                .clip(CircleShape)
-                                .background(SmoothColors.GlassFill)
-                                .border(1.dp, SmoothColors.Outline, CircleShape)
+                                .frostedGlass(shape = CircleShape)
                                 .clickable(onClick = onInfo),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -1101,8 +1099,7 @@ private fun ContinueWatchingLandscapeCard(
     val title = art?.title?.takeIf { it.isNotBlank() } ?: entry.cleanTitle
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
             .clickable(onClick = onClick),
     ) {
         Box(
@@ -1138,6 +1135,7 @@ private fun ContinueWatchingLandscapeCard(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
+                    .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
             ) {
                 Text(
@@ -1191,7 +1189,7 @@ private fun ContinueWatchingLandscapeCard(
                         modifier = Modifier
                             .fillMaxWidth(entry.progressFraction)
                             .height(3.dp)
-                            .background(SmoothColors.Accent),
+                            .background(SmoothColors.progressBrush()),
                     )
                 }
             }
@@ -1216,15 +1214,12 @@ private fun MediaCard(
     }
     Column(
         modifier = modifier
-            .padding(horizontal = 6.dp)
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onMore,
             ),
     ) {
-        // Edge-to-edge 16:9 image with no inner padding (Plan 2A)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1257,7 +1252,7 @@ private fun MediaCard(
                         .background(SmoothColors.Accent)
                         .padding(horizontal = 7.dp, vertical = 2.dp),
                 ) {
-                    Text("Watched", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SmoothColors.TextMain)
+                    Text("Watched", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = SmoothColors.OnAccent)
                 }
             }
             val dur = MediaFormat.formatDuration(item.durationMs)
@@ -1270,12 +1265,11 @@ private fun MediaCard(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(6.dp)
-                        .clip(RoundedCornerShape(5.dp))
+                        .clip(CircleShape)
                         .background(SmoothColors.BadgeBg)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
                 )
             }
-            // Resume progress line on card (F3)
             if (history != null && history.progressFraction > 0.02f && !history.finished) {
                 Box(
                     modifier = Modifier
@@ -1288,7 +1282,7 @@ private fun MediaCard(
                         modifier = Modifier
                             .fillMaxWidth(history.progressFraction)
                             .height(3.dp)
-                            .background(SmoothColors.Accent),
+                            .background(SmoothColors.progressBrush()),
                     )
                 }
             }
@@ -1334,7 +1328,7 @@ private fun MediaCard(
                 contentDescription = "More options",
                 onClick = onMore,
                 tint = SmoothColors.TextSecondary,
-                size = 34.dp,
+                size = 38.dp,
             )
         }
     }
@@ -1354,9 +1348,7 @@ private fun FolderCard(
     }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
-            .border(1.dp, SmoothColors.Outline, RoundedCornerShape(SmoothDimens.CardRadius))
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
             .clickable(onClick = onClick),
     ) {
         Box(
@@ -1420,9 +1412,7 @@ private fun CompactAudioRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
-            .border(1.dp, SmoothColors.Outline, RoundedCornerShape(SmoothDimens.CardRadius))
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
             .combinedClickable(onClick = onClick, onLongClick = onMore)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1453,13 +1443,31 @@ private fun CompactAudioRow(
             if (meta.isNotBlank()) {
                 Text(meta, fontSize = 12.sp, color = SmoothColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (history != null && history.progressFraction > 0.02f && !history.finished) {
+                Spacer(Modifier.height(5.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(SmoothColors.TrackBg),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(history.progressFraction)
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(SmoothColors.progressBrush()),
+                    )
+                }
+            }
         }
         RoundIconAction(
             icon = SmoothIcons.MoreHoriz,
             contentDescription = "More options",
             onClick = onMore,
             tint = SmoothColors.TextSecondary,
-            size = 34.dp,
+            size = 38.dp,
         )
     }
 }
@@ -1499,9 +1507,7 @@ private fun HistoryCard(
     }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
-            .border(1.dp, SmoothColors.Outline, RoundedCornerShape(SmoothDimens.CardRadius))
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
             .combinedClickable(onClick = onClick, onLongClick = onMore),
     ) {
         Box(
@@ -1527,9 +1533,9 @@ private fun HistoryCard(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(CircleShape)
                         .background(SmoothColors.BadgeBg)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -1558,7 +1564,7 @@ private fun HistoryCard(
                         modifier = Modifier
                             .fillMaxWidth(entry.progressFraction)
                             .height(3.dp)
-                            .background(SmoothColors.Accent),
+                            .background(SmoothColors.progressBrush()),
                     )
                 }
             }
@@ -1605,7 +1611,7 @@ private fun HistoryCard(
                     contentDescription = "More",
                     onClick = onMore,
                     tint = SmoothColors.TextSecondary,
-                    size = 34.dp,
+                    size = 38.dp,
                 )
             }
         }
@@ -1627,9 +1633,7 @@ internal fun EmptyStateCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = sidePad, vertical = 28.dp)
-            .clip(RoundedCornerShape(SmoothDimens.GlassRadius))
-            .background(SmoothColors.Card)
-            .border(1.dp, SmoothColors.GlassBorder, RoundedCornerShape(SmoothDimens.GlassRadius))
+            .frostedGlass(RoundedCornerShape(SmoothDimens.GlassRadius))
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1637,32 +1641,44 @@ internal fun EmptyStateCard(
             modifier = Modifier
                 .size(56.dp)
                 .clip(CircleShape)
-                .background(SmoothColors.AccentSoft),
+                .background(SmoothColors.AccentSoft)
+                .border(1.dp, SmoothColors.AccentBorder, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, null, tint = SmoothColors.Accent, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.height(14.dp))
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = SmoothColors.TextMain)
+        Text(
+            title,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = SmoothColors.TextMain,
+            textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(6.dp))
-        Text(subtitle, fontSize = 13.sp, color = SmoothColors.TextSecondary, lineHeight = 19.sp)
+        Text(
+            subtitle,
+            fontSize = 13.sp,
+            color = SmoothColors.TextSecondary,
+            lineHeight = 19.sp,
+            textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(SmoothColors.Accent)
+                    .border(1.dp, SmoothColors.AccentBright.copy(alpha = 0.6f), CircleShape)
                     .clickable(onClick = onPrimary)
                     .padding(horizontal = 20.dp, vertical = 11.dp),
             ) {
-                Text(primaryLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SmoothColors.TextMain)
+                Text(primaryLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SmoothColors.OnAccent)
             }
             if (secondaryLabel != null && onSecondary != null) {
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(SmoothColors.GlassFill)
-                        .border(1.dp, SmoothColors.GlassBorder, CircleShape)
+                        .frostedGlass(CircleShape)
                         .clickable(onClick = onSecondary)
                         .padding(horizontal = 20.dp, vertical = 11.dp),
                 ) {

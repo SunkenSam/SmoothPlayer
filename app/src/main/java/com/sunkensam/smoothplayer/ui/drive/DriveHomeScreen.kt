@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -79,6 +80,7 @@ import com.sunkensam.smoothplayer.ui.components.SmoothSideRail
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
+import com.sunkensam.smoothplayer.ui.theme.frostedGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -270,11 +272,15 @@ internal fun DriveBadge(
         modifier = modifier
             .clip(CircleShape)
             .background(if (accent) SmoothColors.Accent else SmoothColors.BadgeBg)
+            .then(
+                if (!accent) Modifier.border(0.75.dp, SmoothColors.GlassBorder, CircleShape)
+                else Modifier,
+            )
             .padding(horizontal = 8.dp, vertical = 3.dp),
     ) {
         Text(
             text = text,
-            color = SmoothColors.TextMain,
+            color = if (accent) SmoothColors.OnAccent else SmoothColors.TextMain,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -290,21 +296,27 @@ internal fun DrivePrimaryButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
 ) {
+    val contentColor = if (enabled) SmoothColors.OnAccent else SmoothColors.TextTertiary
     Row(
         modifier = modifier
             .height(46.dp)
             .clip(CircleShape)
-            .background(if (enabled) SmoothColors.Accent else SmoothColors.GlassFillStrong)
+            .background(if (enabled) SmoothColors.Accent else SmoothColors.GlassFill)
+            .border(
+                1.dp,
+                if (enabled) SmoothColors.AccentBright.copy(alpha = 0.6f) else SmoothColors.GlassBorder,
+                CircleShape,
+            )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = SmoothColors.TextMain, modifier = Modifier.size(19.dp))
+            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(19.dp))
             Spacer(Modifier.width(7.dp))
         }
-        Text(label, color = SmoothColors.TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = contentColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -319,16 +331,14 @@ internal fun DriveSecondaryButton(
     Row(
         modifier = modifier
             .height(46.dp)
-            .clip(CircleShape)
-            .background(SmoothColors.GlassFill)
-            .border(1.dp, SmoothColors.GlassBorder, CircleShape)
+            .frostedGlass(CircleShape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = SmoothColors.TextMain, modifier = Modifier.size(19.dp))
+            Icon(icon, contentDescription = null, tint = if (enabled) SmoothColors.TextMain else SmoothColors.TextTertiary, modifier = Modifier.size(19.dp))
             Spacer(Modifier.width(7.dp))
         }
         Text(
@@ -355,7 +365,7 @@ internal fun DriveProgressBar(fraction: Float, modifier: Modifier = Modifier) {
                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
                 .height(4.dp)
                 .clip(CircleShape)
-                .background(SmoothColors.Accent),
+                .background(SmoothColors.progressBrush()),
         )
     }
 }
@@ -564,7 +574,7 @@ fun DriveHomeScreen(
                     start = sidePad,
                     end = sidePad,
                     top = statusTop + 12.dp,
-                    bottom = 96.dp, // clearance for floating folder pill
+                    bottom = if (branches.size > 1) 96.dp else SmoothDimens.Space2xl,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(SmoothDimens.SpaceMd),
                 verticalArrangement = Arrangement.spacedBy(SmoothDimens.SpaceLg),
@@ -577,20 +587,15 @@ fun DriveHomeScreen(
                         color = SmoothColors.TextMain,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     RoundIconAction(
                         icon = SmoothIcons.Folder,
                         contentDescription = "Choose folders",
                         onClick = onOpenFolderPicker,
-                        background = SmoothColors.GlassFill,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    RoundIconAction(
-                        icon = SmoothIcons.Settings,
-                        contentDescription = "Drive settings",
-                        onClick = onOpenSettings,
-                        background = SmoothColors.GlassFill,
+                        modifier = Modifier.frostedGlass(CircleShape),
                     )
                 }
                 if (searchExpanded) {
@@ -598,10 +603,8 @@ fun DriveHomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(CircleShape)
-                            .background(SmoothColors.Card)
-                            .border(1.dp, SmoothColors.Outline, CircleShape)
+                            .height(46.dp)
+                            .frostedGlass(CircleShape, elevated = true)
                             .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -749,31 +752,31 @@ fun DriveHomeScreen(
             item(key = "controls", span = { GridItemSpan(maxLineSpan) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     DriveSectionTitle("Library", modifier = Modifier.weight(1f))
-                    Text(
-                        text = sort.label,
-                        color = SmoothColors.TextSecondary,
-                        fontSize = 12.sp,
-                    )
-                    Spacer(Modifier.width(8.dp))
                     var sortMenuOpen by remember { mutableStateOf(false) }
                     Box {
-                        RoundIconAction(
-                            icon = SmoothIcons.Funnel,
-                            contentDescription = "Sort: ${sort.label}",
-                            onClick = { sortMenuOpen = true },
-                            background = SmoothColors.GlassFill,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .frostedGlass(CircleShape)
+                                .clickable { sortMenuOpen = true }
+                                .padding(horizontal = 13.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(SmoothIcons.Sort, contentDescription = "Sort", tint = SmoothColors.Accent, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(sort.label, color = SmoothColors.TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        }
                         DropdownMenu(
                             expanded = sortMenuOpen,
                             onDismissRequest = { sortMenuOpen = false },
+                            containerColor = SmoothColors.SheetBgSolid,
                         ) {
                             DriveSort.values().forEach { option ->
                                 DropdownMenuItem(
                                     text = {
                                         Text(
                                             option.label,
-                                            color = if (sort == option) SmoothColors.Accent
-                                            else SmoothColors.TextMain,
+                                            color = if (sort == option) SmoothColors.Accent else SmoothColors.TextMain,
+                                            fontWeight = if (sort == option) FontWeight.Bold else FontWeight.Normal,
                                         )
                                     },
                                     onClick = {
@@ -793,7 +796,10 @@ fun DriveHomeScreen(
                         text = "Nothing matches your search or filters.",
                         color = SmoothColors.TextSecondary,
                         fontSize = 14.sp,
-                        modifier = Modifier.padding(vertical = SmoothDimens.SpaceXl),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = SmoothDimens.SpaceXl),
                     )
                 }
             } else {
@@ -811,19 +817,14 @@ fun DriveHomeScreen(
             }
         }
         }
-            // Floating folder pill (locked 2026-12-29): folder filters float
-            // bottom-center over the grid instead of a chips row; grid has
-            // 96dp bottom padding so the last row is never blocked.
             if (branches.size > 1) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 18.dp, start = 16.dp, end = 16.dp)
-                        .clip(CircleShape)
-                        .background(SmoothColors.NavPillBg)
-                        .border(1.dp, SmoothColors.Outline, CircleShape)
+                        .frostedGlass(CircleShape, elevated = true)
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -859,20 +860,20 @@ private fun DriveHero(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(height)
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
+            .heightIn(min = height)
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
             .clickable(onClick = onClick),
     ) {
         TmdbArtwork(
             url = TmdbImages.backdropUrl(match?.backdropPath)
                 ?: TmdbImages.posterUrl(match?.posterPath),
             title = title,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.matchParentSize(),
             alignment = Alignment.TopCenter,
         )
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(
                     Brush.horizontalGradient(
                         colorStops = arrayOf(
@@ -885,7 +886,7 @@ private fun DriveHero(
         )
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
@@ -896,156 +897,167 @@ private fun DriveHero(
                     ),
                 ),
         )
-        Row(
+        androidx.compose.foundation.layout.BoxWithConstraints(
             modifier = Modifier
                 .align(Alignment.CenterStart)
+                .fillMaxWidth()
                 .padding(SmoothDimens.SpaceLg),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .width(132.dp)
-                    .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(SmoothDimens.CardRadius)),
-            ) {
-                TmdbArtwork(
-                    url = TmdbImages.posterUrl(match?.posterPath),
-                    title = title,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Spacer(Modifier.width(24.dp))
-            Column(modifier = Modifier.widthIn(max = 540.dp)) {
-                if (entry != null) {
-                    Text(
-                        text = "CONTINUE WATCHING",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp,
-                        color = SmoothColors.Accent,
+            val wideHero = maxWidth >= 500.dp
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .width(if (wideHero) 132.dp else 86.dp)
+                        .aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, SmoothColors.GlassBorder, RoundedCornerShape(12.dp)),
+                ) {
+                    TmdbArtwork(
+                        url = TmdbImages.posterUrl(match?.posterPath),
+                        title = title,
+                        modifier = Modifier.fillMaxSize(),
                     )
-                    Spacer(Modifier.height(6.dp))
                 }
-                Text(
-                    text = title,
-                    color = SmoothColors.TextMain,
-                    fontSize = 36.sp,
-                    lineHeight = 42.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    driveRatingText(match?.rating)?.let { rating ->
+                Spacer(Modifier.width(if (wideHero) 24.dp else 14.dp))
+                Column(modifier = Modifier.weight(1f).widthIn(max = 540.dp)) {
+                    if (entry != null) {
                         Text(
-                            text = "★ $rating",
-                            fontSize = 13.sp,
+                            text = "CONTINUE WATCHING",
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp,
                             color = SmoothColors.Accent,
                         )
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.height(4.dp))
                     }
-                    val year = match?.year ?: (group as? MovieLibraryGroup)?.year
-                    if (year != null) {
-                        Text(year.toString(), fontSize = 13.sp, color = SmoothColors.TextSecondary)
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .border(1.dp, SmoothColors.Outline, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = if (group is ShowTitleGroup) "Series" else "Movie",
-                            fontSize = 11.sp,
-                            color = SmoothColors.TextSecondary,
-                        )
-                    }
-                    val genres = match?.genres?.take(2)?.joinToString(", ")
-                    if (!genres.isNullOrBlank()) {
-                        Spacer(Modifier.width(10.dp))
-                        Text(genres, fontSize = 13.sp, color = SmoothColors.TextSecondary, maxLines = 1)
-                    }
-                }
-                match?.overview?.takeIf { it.isNotBlank() }?.let { overview ->
-                    Spacer(Modifier.height(10.dp))
                     Text(
-                        text = overview,
-                        color = SmoothColors.TextSecondary,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        maxLines = 3,
+                        text = title,
+                        color = SmoothColors.TextMain,
+                        fontSize = if (wideHero) 32.sp else 21.sp,
+                        lineHeight = if (wideHero) 38.sp else 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                Spacer(Modifier.height(16.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        modifier = Modifier
-                            .height(46.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .clickable(onClick = onClick)
-                            .padding(horizontal = 24.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            SmoothIcons.Play,
-                            contentDescription = null,
-                            tint = Color.Black,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Play",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.Black,
-                        )
-                    }
-                    if (onOpenDetails != null) {
-                        Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        driveRatingText(match?.rating)?.let { rating ->
+                            Text(
+                                text = "★ $rating",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SmoothColors.Accent,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        val year = match?.year ?: (group as? MovieLibraryGroup)?.year
+                        if (year != null) {
+                            Text(year.toString(), fontSize = 12.sp, color = SmoothColors.TextSecondary)
+                            Spacer(Modifier.width(8.dp))
+                        }
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
                                 .clip(CircleShape)
-                                .background(SmoothColors.GlassFill)
-                                .border(1.dp, SmoothColors.Outline, CircleShape)
-                                .clickable(onClick = onOpenDetails),
-                            contentAlignment = Alignment.Center,
+                                .background(SmoothColors.BadgeBg)
+                                .border(0.75.dp, SmoothColors.GlassBorder, CircleShape)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
                         ) {
-                            Icon(
-                                SmoothIcons.Info,
-                                contentDescription = "Details",
-                                tint = SmoothColors.TextMain,
-                                modifier = Modifier.size(20.dp),
+                            Text(
+                                text = if (group is ShowTitleGroup) "Series" else "Movie",
+                                fontSize = 10.sp,
+                                color = SmoothColors.TextMain,
+                            )
+                        }
+                        val genres = match?.genres?.take(2)?.joinToString(", ")
+                        if (!genres.isNullOrBlank() && wideHero) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                genres,
+                                fontSize = 12.sp,
+                                color = SmoothColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                         }
                     }
-                }
-                if (entry != null) {
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.widthIn(max = 420.dp),
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            DriveProgressBar(fraction = entry.progressFraction)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        val remaining = MediaFormat.formatDuration(entry.remainingMs)
+                    match?.overview?.takeIf { it.isNotBlank() }?.let { overview ->
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            text = listOfNotNull(
-                                entry.episodeLabel.takeIf { it.isNotBlank() },
-                                remaining.takeIf { it.isNotBlank() }?.let { "$it left" },
-                            ).joinToString(" • "),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = SmoothColors.Accent,
-                            maxLines = 1,
+                            text = overview,
+                            color = SmoothColors.TextSecondary,
+                            fontSize = if (wideHero) 14.sp else 12.sp,
+                            lineHeight = if (wideHero) 20.sp else 17.sp,
+                            maxLines = if (wideHero) 3 else 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier
+                                .height(42.dp)
+                                .clip(CircleShape)
+                                .background(SmoothColors.Accent)
+                                .border(1.dp, SmoothColors.AccentBright.copy(alpha = 0.6f), CircleShape)
+                                .clickable(onClick = onClick)
+                                .padding(horizontal = 20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                SmoothIcons.Play,
+                                contentDescription = null,
+                                tint = SmoothColors.OnAccent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                text = "Play",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SmoothColors.OnAccent,
+                            )
+                        }
+                        if (onOpenDetails != null) {
+                            Spacer(Modifier.width(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .frostedGlass(CircleShape)
+                                    .clickable(onClick = onOpenDetails),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    SmoothIcons.Info,
+                                    contentDescription = "Details",
+                                    tint = SmoothColors.TextMain,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (entry != null) {
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.widthIn(max = 420.dp),
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                DriveProgressBar(fraction = entry.progressFraction)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            val remaining = MediaFormat.formatDuration(entry.remainingMs)
+                            Text(
+                                text = listOfNotNull(
+                                    entry.episodeLabel.takeIf { it.isNotBlank() },
+                                    remaining.takeIf { it.isNotBlank() }?.let { "$it left" },
+                                ).joinToString(" • "),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = SmoothColors.Accent,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -1060,11 +1072,11 @@ private fun ContinueWatchingCard(
     artworkUrl: String?,
     onClick: () -> Unit,
 ) {
+    val cardWidth = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 320.dp else 256.dp
     Column(
         modifier = Modifier
-            .width(320.dp)
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
+            .width(cardWidth)
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
             .clickable(onClick = onClick),
     ) {
         Box {
@@ -1077,7 +1089,7 @@ private fun ContinueWatchingCard(
             )
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(
                         Brush.verticalGradient(
                             listOf(Color.Transparent, SmoothColors.GradientDark),
@@ -1087,12 +1099,13 @@ private fun ContinueWatchingCard(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
+                    .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
             ) {
                 Text(
                     text = entry.title.ifBlank { "Untitled" },
                     color = SmoothColors.TextMain,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1130,20 +1143,10 @@ private fun ContinueWatchingCard(
                 }
             }
             if (entry.durationMs > 0L && !entry.finished) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(SmoothColors.TrackBg),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(entry.progressFraction)
-                            .height(3.dp)
-                            .background(SmoothColors.Accent),
-                    )
-                }
+                DriveProgressBar(
+                    fraction = entry.progressFraction,
+                    modifier = Modifier.align(Alignment.BottomStart),
+                )
             }
         }
     }
@@ -1163,7 +1166,7 @@ private fun PosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(SmoothDimens.CardRadius)),
+                .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius)),
         ) {
             TmdbArtwork(
                 url = TmdbImages.posterUrl(match?.posterPath),
@@ -1183,7 +1186,7 @@ private fun PosterCard(
                 DriveBadge(
                     "Needs match",
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
+                        .align(Alignment.BottomEnd)
                         .padding(6.dp),
                 )
             }

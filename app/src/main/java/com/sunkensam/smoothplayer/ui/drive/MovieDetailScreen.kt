@@ -49,6 +49,7 @@ import com.sunkensam.smoothplayer.ui.components.SmoothChip
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
+import com.sunkensam.smoothplayer.ui.theme.frostedGlass
 
 @Composable
 fun MovieDetailScreen(
@@ -90,9 +91,7 @@ fun MovieDetailScreen(
     }
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(SmoothColors.HomeBg),
+        modifier = modifier.fillMaxSize(),
     ) {
         item(key = "header") {
             Column {
@@ -112,7 +111,7 @@ fun MovieDetailScreen(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(SmoothColors.OverlayDim, Color.Transparent, SmoothColors.HomeBg),
+                                    listOf(SmoothColors.OverlayDim, Color.Transparent, SmoothColors.HomeBg.copy(alpha = 0.85f)),
                                 ),
                             ),
                     )
@@ -120,11 +119,11 @@ fun MovieDetailScreen(
                         icon = SmoothIcons.ArrowBack,
                         contentDescription = "Back",
                         onClick = onBack,
-                        background = SmoothColors.BadgeBg,
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .statusBarsPadding()
-                            .padding(SmoothDimens.SpaceMd),
+                            .padding(SmoothDimens.SpaceMd)
+                            .frostedGlass(CircleShape),
                     )
                 }
                 Column(modifier = Modifier.padding(horizontal = SmoothDimens.SpaceLg)) {
@@ -287,55 +286,69 @@ fun MovieDetailScreen(
             ) {
                 DriveSectionTitle("Details")
                 Spacer(Modifier.height(SmoothDimens.SpaceMd))
-                DetailRow("Genres", match?.genres.orEmpty().joinToString(", "))
-                DetailRow("Status", match?.status.orEmpty())
-                DetailRow("Year", (match?.year ?: group.year)?.toString().orEmpty())
-                DetailRow(
-                    "Runtime",
-                    driveRuntimeText(match?.runtimeMinutes)
-                        ?: totalRuntimeMs.takeIf { it > 0L }
-                            ?.let { MediaFormat.formatDuration(it) }
-                        ?: "",
-                )
-                DetailRow(
-                    "TMDB rating",
-                    driveMetaLine(
-                        listOf(
-                            driveRatingText(match?.rating),
-                            match?.voteCount?.takeIf { it > 0 }?.let { "$it votes" },
-                        ),
-                    ),
-                )
-                DetailRow("Collection", group.collectionHint.orEmpty())
-                DetailRow("Match", if (match?.tmdbId != null) "Matched on TMDB" else "No TMDB match")
-                Spacer(Modifier.height(SmoothDimens.SpaceLg))
-                DriveSectionTitle("In your Drive")
-                Spacer(Modifier.height(SmoothDimens.SpaceMd))
-                DetailRow("Files", parts.size.toString())
-                DetailRow("Total size", MediaFormat.formatSize(group.totalSizeBytes))
-                DetailRow("Folder branch", group.branch)
-                DetailRow("Duplicate versions", group.variantFileIds.size.toString())
-                parts.forEachIndexed { index, fileId ->
-                    val file = filesById[fileId] ?: return@forEachIndexed
-                    val label = if (parts.size > 1) "Part ${index + 1} file" else "File"
-                    DetailRow(label, file.name)
-                    val resolution = if ((file.width ?: 0) > 0 && (file.height ?: 0) > 0) {
-                        "${file.width}×${file.height}"
-                    } else {
-                        ""
-                    }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    DetailRow("Genres", match?.genres.orEmpty().joinToString(", "))
+                    DetailRow("Status", match?.status.orEmpty())
+                    DetailRow("Year", (match?.year ?: group.year)?.toString().orEmpty())
                     DetailRow(
-                        if (parts.size > 1) "Part ${index + 1} quality" else "Quality",
+                        "Runtime",
+                        driveRuntimeText(match?.runtimeMinutes)
+                            ?: totalRuntimeMs.takeIf { it > 0L }
+                                ?.let { MediaFormat.formatDuration(it) }
+                            ?: "",
+                    )
+                    DetailRow(
+                        "TMDB rating",
                         driveMetaLine(
                             listOf(
-                                resolution.takeIf { it.isNotBlank() },
-                                file.sizeBytes.takeIf { it > 0L }
-                                    ?.let { MediaFormat.formatSize(it) },
-                                file.durationMs?.takeIf { it > 0L }
-                                    ?.let { MediaFormat.formatDuration(it) },
+                                driveRatingText(match?.rating),
+                                match?.voteCount?.takeIf { it > 0 }?.let { "$it votes" },
                             ),
                         ),
                     )
+                    DetailRow("Collection", group.collectionHint.orEmpty())
+                    DetailRow("Match", if (match?.tmdbId != null) "Matched on TMDB" else "No TMDB match")
+                }
+                Spacer(Modifier.height(SmoothDimens.SpaceLg))
+                DriveSectionTitle("In your Drive")
+                Spacer(Modifier.height(SmoothDimens.SpaceMd))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    DetailRow("Files", parts.size.toString())
+                    DetailRow("Total size", MediaFormat.formatSize(group.totalSizeBytes))
+                    DetailRow("Folder branch", group.branch)
+                    DetailRow("Duplicate versions", group.variantFileIds.size.toString())
+                    parts.forEachIndexed { index, fileId ->
+                        val file = filesById[fileId] ?: return@forEachIndexed
+                        val label = if (parts.size > 1) "Part ${index + 1} file" else "File"
+                        DetailRow(label, file.name)
+                        val resolution = if ((file.width ?: 0) > 0 && (file.height ?: 0) > 0) {
+                            "${file.width}×${file.height}"
+                        } else {
+                            ""
+                        }
+                        DetailRow(
+                            if (parts.size > 1) "Part ${index + 1} quality" else "Quality",
+                            driveMetaLine(
+                                listOf(
+                                    resolution.takeIf { it.isNotBlank() },
+                                    file.sizeBytes.takeIf { it > 0L }
+                                        ?.let { MediaFormat.formatSize(it) },
+                                    file.durationMs?.takeIf { it > 0L }
+                                        ?.let { MediaFormat.formatDuration(it) },
+                                ),
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -357,8 +370,7 @@ private fun MoviePartRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 10.dp)
-            .clip(RoundedCornerShape(SmoothDimens.CardRadius))
-            .background(SmoothColors.Card)
+            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
             .clickable(onClick = onPlay)
             .padding(12.dp),
     ) {

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,7 +36,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -247,21 +250,23 @@ fun PlayerDrawerOverlay(
         Column(
             modifier = panelModifier
                 .clip(panelShape)
-                .background(SmoothColors.DrawerBg)
-                .border(0.75.dp, SmoothColors.GlassBorder, panelShape)
-                // B8 / Item 7: Absorb taps inside drawer so empty space never closes it
+                .background(SmoothColors.sheetBrush(), panelShape)
+                .border(1.dp, SmoothColors.rimBrush(accent = false), panelShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
                 )
-                .navigationBarsPadding(),
+                .then(
+                    if (isPortraitSheet) Modifier.navigationBarsPadding()
+                    else Modifier.statusBarsPadding().navigationBarsPadding().displayCutoutPadding(),
+                ),
         ) {
             if (isPortraitSheet) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 2.dp),
+                        .padding(top = 12.dp, bottom = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -269,7 +274,7 @@ fun PlayerDrawerOverlay(
                             .width(40.dp)
                             .height(4.dp)
                             .clip(CircleShape)
-                            .background(SmoothColors.GlassFillStrong),
+                            .background(Color.White.copy(alpha = 0.24f)),
                     )
                 }
             }
@@ -390,7 +395,8 @@ private fun DrawerHeader(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(SmoothColors.DrawerSurface)
+                    .background(SmoothColors.DrawerSurface.copy(alpha = 0.7f))
+                    .border(0.75.dp, SmoothColors.GlassBorder, RoundedCornerShape(12.dp))
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -415,7 +421,7 @@ private fun DrawerHeader(
                                 .background(SmoothColors.Accent),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(SmoothIcons.Pause, "Paused", tint = SmoothColors.TextMain, modifier = Modifier.size(11.dp))
+                            Icon(SmoothIcons.Pause, "Paused", tint = SmoothColors.OnAccent, modifier = Modifier.size(11.dp))
                         }
                     }
                 }
@@ -853,9 +859,23 @@ private fun DrawerSubtitleStylePage(state: PlayerUiState, actions: PlayerDrawerA
                     .size(38.dp)
                     .clip(CircleShape)
                     .background(col)
-                    .border(if (selected) 3.dp else 1.dp, if (selected) SmoothColors.Accent else SmoothColors.GlassBorder, CircleShape)
+                    .border(
+                        if (selected) 2.5.dp else 1.dp,
+                        if (selected) SmoothColors.Accent else SmoothColors.GlassBorder,
+                        CircleShape,
+                    )
                     .clickable { actions.onSetSubColor(hex) },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Icon(
+                        imageVector = SmoothIcons.Check,
+                        contentDescription = "Selected",
+                        tint = Color.Black,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
         }
     }
 
@@ -1026,7 +1046,6 @@ private fun DrawerNowPlayingFooter(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SmoothColors.DrawerBg)
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Text(
@@ -1108,6 +1127,7 @@ private fun DrawerMenuRow(
                 color = if (accentValue) SmoothColors.Accent else SmoothColors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 150.dp),
             )
         }
         if (showChevron) {
