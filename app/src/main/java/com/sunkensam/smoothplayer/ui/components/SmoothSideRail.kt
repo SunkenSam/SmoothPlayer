@@ -57,9 +57,9 @@ fun SmoothSideRail(
 ) {
     Column(
         modifier = modifier
-            .width(64.dp)
+            .width(68.dp)
             .fillMaxHeight()
-            .background(SmoothColors.HomeBg)
+            .background(androidx.compose.ui.graphics.Color.Black)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(vertical = 14.dp),
@@ -70,15 +70,15 @@ fun SmoothSideRail(
         // before; harmless and discoverable.
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .clickable { onSelectTab(HomeTab.HOME) },
         ) {
-            SmoothLogoBadge(size = 36.dp)
+            SmoothLogoBadge(size = 40.dp)
         }
         Spacer(Modifier.size(14.dp))
 
         RailTab(HomeTab.HOME, SmoothIcons.Home, selectedTab, onSelectTab)
-        RailTab(HomeTab.VIDEOS, SmoothIcons.Video, selectedTab, onSelectTab)
+        RailTab(HomeTab.VIDEOS, SmoothIcons.Clapperboard, selectedTab, onSelectTab)
         RailTab(HomeTab.AUDIO, SmoothIcons.Audio, selectedTab, onSelectTab)
         RailTab(HomeTab.FOLDERS, SmoothIcons.Folder, selectedTab, onSelectTab)
         RailTab(HomeTab.RECENT, SmoothIcons.History, selectedTab, onSelectTab)
@@ -180,8 +180,8 @@ private fun RailTab(
     Box(
         modifier = Modifier
             .size(44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) SmoothColors.Accent else SmoothColors.HomeBg)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) SmoothColors.Accent else androidx.compose.ui.graphics.Color.Transparent)
             .clickable { onSelectTab(tab) },
         contentAlignment = Alignment.Center,
     ) {
@@ -189,7 +189,7 @@ private fun RailTab(
             imageVector = icon,
             contentDescription = tab.label,
             tint = if (selected) SmoothColors.OnAccent else SmoothColors.TextSecondary,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -204,8 +204,8 @@ private fun RailAction(
     Box(
         modifier = Modifier
             .size(44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (active) SmoothColors.AccentSoft else SmoothColors.HomeBg)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (active) SmoothColors.AccentSoft else androidx.compose.ui.graphics.Color.Transparent)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -213,7 +213,7 @@ private fun RailAction(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (active) SmoothColors.Accent else SmoothColors.TextSecondary,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(20.dp),
         )
     }
 }

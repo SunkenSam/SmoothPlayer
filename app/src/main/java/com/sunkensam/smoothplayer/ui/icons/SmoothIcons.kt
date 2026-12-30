@@ -611,4 +611,74 @@ object SmoothIcons {
             }
         }
     }
+
+    // Media Hub Home icons (v3.2.2): clapperboard Videos, grid/list
+    // toggle, TV meta, star rating, right-panel (MENUS) tab.
+    val Clapperboard: ImageVector by lazy {
+        icon("Clapperboard") {
+            strokePath(strokeWidth = 1.9f) {
+                moveTo(3.5f, 10.5f); lineTo(20.5f, 10.5f); lineTo(20.5f, 20f)
+                lineTo(3.5f, 20f); close()
+                moveTo(3.8f, 10.5f); lineTo(5.2f, 4.8f); lineTo(20.8f, 7.6f)
+                lineTo(20.5f, 10.5f)
+                moveTo(8.2f, 5.4f); lineTo(9.6f, 10.5f)
+                moveTo(13.4f, 6.3f); lineTo(14.8f, 10.5f)
+                moveTo(18.4f, 7.2f); lineTo(19.6f, 10.5f)
+            }
+        }
+    }
+
+    val Grid: ImageVector by lazy {
+        icon("Grid") {
+            strokePath(strokeWidth = 1.9f) {
+                moveTo(4f, 4f); lineTo(10.5f, 4f); lineTo(10.5f, 10.5f); lineTo(4f, 10.5f); close()
+                moveTo(13.5f, 4f); lineTo(20f, 4f); lineTo(20f, 10.5f); lineTo(13.5f, 10.5f); close()
+                moveTo(4f, 13.5f); lineTo(10.5f, 13.5f); lineTo(10.5f, 20f); lineTo(4f, 20f); close()
+                moveTo(13.5f, 13.5f); lineTo(20f, 13.5f); lineTo(20f, 20f); lineTo(13.5f, 20f); close()
+            }
+        }
+    }
+
+    val List: ImageVector by lazy {
+        icon("List") {
+            strokePath(strokeWidth = 2.0f) {
+                moveTo(9f, 6f); lineTo(20f, 6f)
+                moveTo(9f, 12f); lineTo(20f, 12f)
+                moveTo(9f, 18f); lineTo(20f, 18f)
+                moveTo(4.2f, 6f); lineTo(4.21f, 6f)
+                moveTo(4.2f, 12f); lineTo(4.21f, 12f)
+                moveTo(4.2f, 18f); lineTo(4.21f, 18f)
+            }
+        }
+    }
+
+    val Tv: ImageVector by lazy {
+        icon("Tv") {
+            strokePath(strokeWidth = 1.9f) {
+                moveTo(3.5f, 7f); lineTo(20.5f, 7f); lineTo(20.5f, 18f)
+                lineTo(3.5f, 18f); close()
+                moveTo(8.5f, 3.8f); lineTo(12f, 7f); lineTo(15.5f, 3.8f)
+            }
+        }
+    }
+
+    val Star: ImageVector by lazy {
+        icon("Star") {
+            fillPath {
+                moveTo(12f, 3.6f); lineTo(14.6f, 9.1f); lineTo(20.6f, 9.8f)
+                lineTo(16.2f, 14f); lineTo(17.5f, 19.9f); lineTo(12f, 16.8f)
+                lineTo(6.5f, 19.9f); lineTo(7.8f, 14f); lineTo(3.4f, 9.8f)
+                lineTo(9.4f, 9.1f); close()
+            }
+        }
+    }
+
+    val PanelRight: ImageVector by lazy {
+        icon("PanelRight") {
+            strokePath(strokeWidth = 1.9f) {
+                moveTo(4f, 5f); lineTo(20f, 5f); lineTo(20f, 19f); lineTo(4f, 19f); close()
+                moveTo(15f, 5f); lineTo(15f, 19f)
+            }
+        }
+    }
 }

@@ -1,0 +1,1756 @@
+package com.sunkensam.smoothplayer.ui.home
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sunkensam.smoothplayer.data.HistoryEntry
+import com.sunkensam.smoothplayer.data.MediaFormat
+import com.sunkensam.smoothplayer.data.MediaItem
+import com.sunkensam.smoothplayer.data.drive.DownloadClub
+import com.sunkensam.smoothplayer.data.drive.DownloadGroupMeta
+import com.sunkensam.smoothplayer.data.drive.DownloadState
+import com.sunkensam.smoothplayer.data.drive.DriveGraph
+import com.sunkensam.smoothplayer.data.drive.DriveHistory
+import com.sunkensam.smoothplayer.data.drive.DriveParser
+import com.sunkensam.smoothplayer.data.drive.TmdbImages
+import com.sunkensam.smoothplayer.data.drive.clubDownloads
+import com.sunkensam.smoothplayer.data.drive.downloadMetaByFileId
+import com.sunkensam.smoothplayer.ui.components.BitmapOrPlaceholder
+import com.sunkensam.smoothplayer.ui.drive.TmdbArtwork
+import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
+import com.sunkensam.smoothplayer.ui.theme.SmoothColors
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Media Hub Home (v3.2.2, HTML "Content Area Redesign" spec): hero +
+ * Your Library in the main column, one frosted right-rail panel
+ * (Continue Watching queue / Downloaded / Recently Added), floating
+ * filter dock, collapsible panel with a MENUS edge tab. HOME tab only;
+ * every other tab keeps the previous grid. Real data: history drives
+ * the hero/queue, local videos the library/clips/recent, Drive history
+ * + downloaded clubs the Drive/Offline views. Blur is approximated
+ * with translucent black frosted surfaces (no backdrop blur in
+ * Compose) over the existing theme canvas/glows.
+ */
+
+private val Zinc300 = Color(0xFFD4D4D8)
+private val Zinc400 = Color(0xFFA1A1AA)
+private val Zinc500 = Color(0xFF71717A)
+private val SkyBar = Color(0xFF38BDF8)
+
+private enum class DockFilter(val label: String) {
+    ALL("All"), DRIVE("Drive"), LOCAL("Local Clips"), OFFLINE("Offline Ready"),
+}
+
+private sealed interface LibEntry {
+    val key: String
+    val title: String
+
+    data class Local(val item: MediaItem) : LibEntry {
+        override val key get() = "loc:${item.uriString}"
+        override val title get() = item.cleanTitle
+    }
+
+    data class Club(val club: DownloadClub) : LibEntry {
+        override val key get() = "club:${club.clubKey}"
+        override val title get() = club.title
+    }
+
+    data class DriveHist(val entry: HistoryEntry, val art: DriveArtInfo?) : LibEntry {
+        override val key get() = "dh:${entry.uri}"
+        override val title get() = art?.title?.takeIf { it.isNotBlank() } ?: entry.cleanTitle
+    }
+}
+
+private fun gbText(bytes: Long): String =
+    if (bytes >= 100_000_000L) String.format(Locale.US, "%.1f GB", bytes / 1_000_000_000.0)
+    else MediaFormat.formatSize(bytes).ifBlank { "0 GB" }
+
+private fun epTagOf(entry: HistoryEntry): String? =
+    Regex("""(?i)S(\d{1,2})\s*E(\d{1,3})""").find("${entry.folder} ${entry.title}")
+        ?.let { "S${it.groupValues[1].padStart(2, '0')}:E${it.groupValues[2].padStart(2, '0')}" }
+
+@Composable
+internal fun MediaHubHome(
+    state: HomeUiState,
+    viewModel: HomeViewModel,
+    driveArt: Map<String, DriveArtInfo>,
+    onPlayItem: (MediaItem, Boolean) -> Unit,
+    onPlayHistory: (HistoryEntry, Boolean) -> Unit,
+    onPlayDriveFile: (fileId: String, title: String, episodeLabel: String, queueFileIds: List<String>) -> Unit,
+    onOpenDriveGroup: (String) -> Unit,
+    onDetails: (MediaItem) -> Unit,
+    onMore: (MediaItem) -> Unit,
+    onRequestPermission: () -> Unit,
+    onOpenFile: () -> Unit,
+    onOpenStream: () -> Unit,
+) {
+    var dockName by rememberSaveable { mutableStateOf(DockFilter.ALL.name) }
+    val dock = DockFilter.entries.firstOrNull { it.name == dockName } ?: DockFilter.ALL
+    var query by rememberSaveable { mutableStateOf("") }
+    var gridMode by rememberSaveable { mutableStateOf(true) }
+    var panelOpen by rememberSaveable { mutableStateOf(true) }
+    var recentUnwatched by rememberSaveable { mutableStateOf(false) }
+    var selectedHeroUri by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Downloaded clubs (same join/backfill the old Home section used).
+    val context = LocalContext.current
+    val graph = remember { DriveGraph.get(context) }
+    val downloadsList by graph.downloads.downloads.collectAsStateWithLifecycle()
+    val driveIndex by graph.library.index.collectAsStateWithLifecycle()
+    val driveSettings by graph.settingsStore.settings.collectAsStateWithLifecycle()
+    var libraryMeta by remember { mutableStateOf<Map<String, DownloadGroupMeta>>(emptyMap()) }
+    var lastBackfillSig by remember { mutableStateOf("") }
+    val missingIds = remember(downloadsList) {
+        downloadsList.filter {
+            it.state == DownloadState.DONE &&
+                (it.groupKey.isBlank() || it.groupTitle.isBlank() || it.backdropPath == null)
+        }.map { it.fileId }.sorted()
+    }
+    val backfillSig = remember(driveIndex.size, driveSettings.selectedFolders.size, missingIds) {
+        "${driveIndex.size}:${driveSettings.selectedFolders.size}:${missingIds.joinToString(",")}"
+    }
+    LaunchedEffect(backfillSig) {
+        if (missingIds.isEmpty() || driveIndex.isEmpty() || backfillSig == lastBackfillSig) {
+            return@LaunchedEffect
+        }
+        lastBackfillSig = backfillSig
+        val meta = withContext(Dispatchers.Default) {
+            val parsed = DriveParser.parse(driveIndex, driveSettings.selectedFolders, graph.overrides.all())
+            val matches = graph.matcher.matchesFor(parsed.groups)
+            downloadMetaByFileId(parsed.groups, matches)
+        }
+        libraryMeta = meta
+        if (meta.isNotEmpty()) graph.downloads.persistBackfill(meta)
+    }
+    val clubs = remember(downloadsList, libraryMeta) { clubDownloads(downloadsList, libraryMeta) }
+    val downloadedFileIds = remember(clubs) {
+        clubs.flatMap { c -> c.items.map { it.record.fileId } }.toSet()
+    }
+
+    val historyMap = remember(state.history) { state.history.associateBy { it.uri } }
+    val historyByDriveId = remember(state.history) {
+        state.history.mapNotNull { e -> DriveHistory.fileId(e.uri)?.let { it to e } }.toMap()
+    }
+    val allItems = remember(state.videos, state.audios) { state.videos + state.audios }
+
+    fun isDrive(entry: HistoryEntry) = DriveHistory.fileId(entry.uri) != null
+
+    val showHero = dock == DockFilter.ALL || dock == DockFilter.DRIVE
+    val showCw = showHero
+    val showDownloaded = dock != DockFilter.LOCAL
+    val showRecent = dock != DockFilter.OFFLINE
+
+    val cwEntries = remember(state.history, dock) {
+        when (dock) {
+            DockFilter.DRIVE -> state.history.filter { isDrive(it) }
+            else -> state.history
+        }
+    }
+    val heroEntry = cwEntries.firstOrNull { it.uri == selectedHeroUri } ?: cwEntries.firstOrNull()
+
+    val library = remember(state.videos, clubs, state.history, driveArt, dock, query, state.settings.sortMode) {
+        val q = query.trim().lowercase()
+        fun matches(t: String) = q.isEmpty() || t.lowercase().contains(q)
+        val locals = viewModel.filteredSortedItems(state.videos, query, state.settings.sortMode)
+            .map { LibEntry.Local(it) }
+        val clubEntries = clubs.filter { matches(it.title) }.map { LibEntry.Club(it) }
+        val driveHist = state.history
+            .filter { e ->
+                val fid = DriveHistory.fileId(e.uri)
+                fid != null && fid !in downloadedFileIds
+            }
+            .map { e -> LibEntry.DriveHist(e, DriveHistory.fileId(e.uri)?.let { driveArt[it] }) }
+            .filter { matches(it.title) }
+        when (dock) {
+            DockFilter.ALL -> locals + clubEntries
+            DockFilter.DRIVE -> clubEntries + driveHist
+            DockFilter.LOCAL -> locals
+            DockFilter.OFFLINE -> clubEntries
+        }
+    }
+
+    val recentLocal = remember(state.videos, recentUnwatched, historyMap) {
+        state.videos.sortedByDescending { it.dateAddedSec }
+            .filter { !recentUnwatched || historyMap[it.uriString]?.finished != true }
+            .take(8)
+    }
+    val recentDrive = remember(state.history, recentUnwatched) {
+        state.history.filter { isDrive(it) && (!recentUnwatched || !it.finished) }.take(8)
+    }
+
+    fun playClub(club: DownloadClub) {
+        val next = club.items.firstOrNull { historyByDriveId[it.record.fileId]?.finished != true }
+            ?: club.items.firstOrNull() ?: return
+        onPlayDriveFile(
+            next.record.fileId,
+            club.title,
+            next.episodeLabel.orEmpty(),
+            club.items.map { it.record.fileId },
+        )
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val width = maxWidth
+        val wide = width >= 1024.dp
+        val panelWidth = if (width >= 1280.dp) 368.dp else 345.dp
+        val columns = if (panelOpen) {
+            when {
+                width >= 1280.dp -> 3
+                width >= 640.dp -> 2
+                else -> 1
+            }
+        } else {
+            when {
+                width >= 1024.dp -> 4
+                width >= 768.dp -> 3
+                width >= 640.dp -> 2
+                else -> 1
+            }
+        }
+        val statusTop = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
+
+        @Composable
+        fun Hero() {
+            val entry = heroEntry ?: return
+            val art = DriveHistory.fileId(entry.uri)?.let { driveArt[it] }
+            val matched = allItems.firstOrNull { it.uriString == entry.uri }
+            MediaHubHero(
+                entry = entry,
+                art = art,
+                matched = matched,
+                isWatchLater = entry.uri in state.watchLater,
+                contentWidth = width,
+                viewModel = viewModel,
+                onPlay = { onPlayHistory(entry, false) },
+                onToggleWatchLater = { viewModel.toggleWatchLater(entry.uri) },
+                onInfo = art?.groupKey?.takeIf { it.isNotBlank() }
+                    ?.let { gk -> ({ onOpenDriveGroup(gk) }) }
+                    ?: matched?.let { m -> ({ onDetails(m) }) },
+            )
+        }
+
+        @Composable
+        fun LibraryHeader() {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Your Library",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SmoothColors.TextMain,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("${library.size}", fontSize = 13.sp, color = Zinc500)
+                Spacer(Modifier.weight(1f))
+                // Live filter pill (glass).
+                Row(
+                    modifier = Modifier
+                        .width(if (width >= 640.dp) 208.dp else 150.dp)
+                        .height(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(SmoothIcons.Search, null, tint = Zinc400, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(8.dp))
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = SmoothColors.TextMain, fontSize = 13.sp),
+                        cursorBrush = SolidColor(SmoothColors.Accent),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            if (query.isEmpty()) {
+                                Text("Filter library...", fontSize = 13.sp, color = Zinc500, maxLines = 1)
+                            }
+                            inner()
+                        },
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                // Grid / list toggle (glass pill).
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+                        .padding(4.dp),
+                ) {
+                    listOf(true to SmoothIcons.Grid, false to SmoothIcons.List).forEach { (isGrid, icon) ->
+                        val active = gridMode == isGrid
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(if (active) SmoothColors.Accent else Color.Transparent)
+                                .clickable { gridMode = isGrid },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                icon,
+                                contentDescription = if (isGrid) "Grid view" else "List view",
+                                tint = if (active) SmoothColors.OnAccent else Zinc400,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        @Composable
+        fun LibCard(entry: LibEntry, modifier: Modifier = Modifier) {
+            MediaHubLibCard(
+                entry = entry,
+                history = when (entry) {
+                    is LibEntry.Local -> historyMap[entry.item.uriString]
+                    is LibEntry.DriveHist -> entry.entry
+                    is LibEntry.Club -> null
+                },
+                isWatchLater = entry is LibEntry.Local && entry.item.uriString in state.watchLater,
+                viewModel = viewModel,
+                modifier = modifier,
+                onClick = {
+                    when (entry) {
+                        is LibEntry.Local -> onPlayItem(entry.item, false)
+                        is LibEntry.Club -> playClub(entry.club)
+                        is LibEntry.DriveHist -> onPlayHistory(entry.entry, false)
+                    }
+                },
+                onMore = {
+                    when (entry) {
+                        is LibEntry.Local -> onMore(entry.item)
+                        is LibEntry.Club -> {
+                            val gk = entry.club.items.firstOrNull()?.record?.groupKey.orEmpty()
+                            if (gk.isNotBlank()) onOpenDriveGroup(gk) else playClub(entry.club)
+                        }
+                        is LibEntry.DriveHist -> {
+                            val gk = entry.art?.groupKey.orEmpty()
+                            if (gk.isNotBlank()) onOpenDriveGroup(gk)
+                            else onPlayHistory(entry.entry, false)
+                        }
+                    }
+                },
+            )
+        }
+
+        @Composable
+        fun LibListRow(entry: LibEntry, modifier: Modifier = Modifier) {
+            MediaHubLibCard(
+                entry = entry,
+                history = when (entry) {
+                    is LibEntry.Local -> historyMap[entry.item.uriString]
+                    is LibEntry.DriveHist -> entry.entry
+                    is LibEntry.Club -> null
+                },
+                isWatchLater = entry is LibEntry.Local && entry.item.uriString in state.watchLater,
+                viewModel = viewModel,
+                modifier = modifier,
+                listMode = true,
+                onClick = {
+                    when (entry) {
+                        is LibEntry.Local -> onPlayItem(entry.item, false)
+                        is LibEntry.Club -> playClub(entry.club)
+                        is LibEntry.DriveHist -> onPlayHistory(entry.entry, false)
+                    }
+                },
+                onMore = {
+                    when (entry) {
+                        is LibEntry.Local -> onMore(entry.item)
+                        is LibEntry.Club -> {
+                            val gk = entry.club.items.firstOrNull()?.record?.groupKey.orEmpty()
+                            if (gk.isNotBlank()) onOpenDriveGroup(gk) else playClub(entry.club)
+                        }
+                        is LibEntry.DriveHist -> {
+                            val gk = entry.art?.groupKey.orEmpty()
+                            if (gk.isNotBlank()) onOpenDriveGroup(gk)
+                            else onPlayHistory(entry.entry, false)
+                        }
+                    }
+                },
+            )
+        }
+
+        @Composable
+        fun Panel(modifier: Modifier = Modifier) {
+            MediaHubPanel(
+                modifier = modifier,
+                showCw = showCw,
+                showDownloaded = showDownloaded,
+                showRecent = showRecent,
+                cwEntries = cwEntries,
+                selectedHeroUri = heroEntry?.uri,
+                clubs = clubs,
+                historyByDriveId = historyByDriveId,
+                historyMap = historyMap,
+                driveArt = driveArt,
+                allItems = allItems,
+                recentLocal = recentLocal,
+                recentDrive = recentDrive,
+                useDriveRecent = dock == DockFilter.DRIVE,
+                recentUnwatched = recentUnwatched,
+                onRecentTab = { recentUnwatched = it },
+                viewModel = viewModel,
+                onCollapse = { panelOpen = false },
+                onSelectHero = { selectedHeroUri = it.uri },
+                onPlayHistory = { onPlayHistory(it, false) },
+                onPlayClub = { playClub(it) },
+                onPlayItem = { onPlayItem(it, false) },
+                onDetails = onDetails,
+                onOpenDriveGroup = onOpenDriveGroup,
+            )
+        }
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            Text(
+                "Home",
+                fontSize = 20.sp,
+                lineHeight = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = SmoothColors.TextMain,
+                modifier = Modifier.padding(start = 20.dp, top = statusTop + 14.dp, bottom = 16.dp),
+            )
+            if (wide) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        contentPadding = PaddingValues(bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        if (showHero && heroEntry != null) {
+                            item(key = "hero") { Hero() }
+                        }
+                        item(key = "lib_header") {
+                            Spacer(Modifier.height(if (showHero && heroEntry != null) 8.dp else 0.dp))
+                            LibraryHeader()
+                        }
+                        libraryItems(
+                            library = library,
+                            gridMode = gridMode,
+                            columns = columns,
+                            hasPermission = state.hasPermission,
+                            isScanning = state.isScanning,
+                            dock = dock,
+                            query = query,
+                            onRequestPermission = onRequestPermission,
+                            onOpenFile = onOpenFile,
+                            onOpenStream = onOpenStream,
+                            card = { e, m -> LibCard(e, m) },
+                            listCard = { e, m -> LibListRow(e, m) },
+                        )
+                    }
+                    if (panelOpen) {
+                        Column(
+                            modifier = Modifier
+                                .width(panelWidth)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = 96.dp),
+                        ) { Panel() }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (showHero && heroEntry != null) {
+                        item(key = "hero") { Hero() }
+                    }
+                    item(key = "lib_header") {
+                        Spacer(Modifier.height(if (showHero && heroEntry != null) 8.dp else 0.dp))
+                        LibraryHeader()
+                    }
+                    libraryItems(
+                        library = library,
+                        gridMode = gridMode,
+                        columns = columns,
+                        hasPermission = state.hasPermission,
+                        isScanning = state.isScanning,
+                        dock = dock,
+                        query = query,
+                        onRequestPermission = onRequestPermission,
+                        onOpenFile = onOpenFile,
+                        onOpenStream = onOpenStream,
+                        card = { e, m -> LibCard(e, m) },
+                            listCard = { e, m -> LibListRow(e, m) },
+                    )
+                    if (panelOpen) {
+                        item(key = "panel") {
+                            Spacer(Modifier.height(8.dp))
+                            Panel()
+                        }
+                    }
+                }
+            }
+        }
+
+        // Collapsed: floating right-edge MENUS tab.
+        if (!panelOpen) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .clip(RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
+                    .background(Color.Black.copy(alpha = 0.48f))
+                    .border(
+                        1.dp,
+                        Color.White.copy(alpha = 0.10f),
+                        RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
+                    )
+                    .clickable { panelOpen = true }
+                    .padding(horizontal = 9.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(SmoothIcons.PanelRight, "Open menus", tint = SmoothColors.TextMain, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.height(8.dp))
+                "MENUS".forEach { ch ->
+                    Text(
+                        ch.toString(),
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Zinc300,
+                    )
+                }
+            }
+        }
+
+        // Floating filter dock.
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 18.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.48f))
+                .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            DockFilter.entries.forEach { f ->
+                val active = dock == f
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (active) SmoothColors.Accent else Color.Transparent)
+                        .clickable { dockName = f.name }
+                        .padding(
+                            horizontal = if (width >= 640.dp) 18.dp else 11.dp,
+                            vertical = 9.dp,
+                        ),
+                ) {
+                    Text(
+                        f.label,
+                        fontSize = if (width >= 640.dp) 13.sp else 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (active) SmoothColors.OnAccent else Zinc300,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.libraryItems(
+    library: List<LibEntry>,
+    gridMode: Boolean,
+    columns: Int,
+    hasPermission: Boolean,
+    isScanning: Boolean,
+    dock: DockFilter,
+    query: String,
+    onRequestPermission: () -> Unit,
+    onOpenFile: () -> Unit,
+    onOpenStream: () -> Unit,
+    card: @Composable (LibEntry, Modifier) -> Unit,
+    listCard: @Composable (LibEntry, Modifier) -> Unit,
+) {
+    if (library.isEmpty()) {
+        item(key = "lib_empty") {
+            when {
+                !hasPermission && (dock == DockFilter.ALL || dock == DockFilter.LOCAL) ->
+                    EmptyStateCard(
+                        icon = SmoothIcons.Folder,
+                        title = "Allow media access",
+                        subtitle = "Grant video and audio permission so Smooth Player can scan your library. You can also open a single file or stream anytime.",
+                        primaryLabel = "Allow access",
+                        onPrimary = onRequestPermission,
+                        secondaryLabel = "Open file",
+                        onSecondary = onOpenFile,
+                        sidePad = 0.dp,
+                    )
+                isScanning -> Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = SmoothColors.Accent, strokeWidth = 3.dp)
+                        Spacer(Modifier.height(14.dp))
+                        Text("Scanning library…", color = Zinc400, fontSize = 14.sp)
+                    }
+                }
+                else -> EmptyStateCard(
+                    icon = SmoothIcons.Video,
+                    title = if (query.isNotBlank()) "No matches" else "Nothing here yet",
+                    subtitle = when {
+                        query.isNotBlank() -> "Nothing matched \"$query\"."
+                        dock == DockFilter.OFFLINE -> "Downloaded Drive titles will appear here for offline playback."
+                        dock == DockFilter.DRIVE -> "Drive titles you watch or download will appear here."
+                        else -> "Add videos to your device, open a file directly, or paste a stream URL."
+                    },
+                    primaryLabel = "Open file",
+                    onPrimary = onOpenFile,
+                    secondaryLabel = "Stream URL",
+                    onSecondary = onOpenStream,
+                    sidePad = 0.dp,
+                )
+            }
+        }
+        return
+    }
+    if (gridMode) {
+        val rows = library.chunked(columns.coerceAtLeast(1))
+        items(rows, key = { "row:${it.first().key}" }) { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                row.forEach { entry -> card(entry, Modifier.weight(1f)) }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    } else {
+        items(library, key = { "list:${it.key}" }) { entry ->
+            listCard(entry, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun MediaHubHero(
+    entry: HistoryEntry,
+    art: DriveArtInfo?,
+    matched: MediaItem?,
+    isWatchLater: Boolean,
+    contentWidth: Dp,
+    viewModel: HomeViewModel,
+    onPlay: () -> Unit,
+    onToggleWatchLater: () -> Unit,
+    onInfo: (() -> Unit)?,
+) {
+    val driveId = remember(entry.uri) { DriveHistory.fileId(entry.uri) }
+    var localFrame by remember(entry.uri, entry.positionMs / 30_000L) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(entry.uri, entry.positionMs / 30_000L) {
+        if (driveId == null) {
+            localFrame = viewModel.loadHeroFrame(
+                uri = Uri.parse(entry.uri),
+                posMs = entry.positionMs,
+                durMs = entry.durationMs,
+                isVideo = matched?.isVideo ?: true,
+            )
+        }
+    }
+    val title = art?.title?.takeIf { it.isNotBlank() } ?: entry.cleanTitle
+    val posterUrl = TmdbImages.posterUrl(art?.posterPath)
+    val backdropUrl = TmdbImages.backdropUrl(art?.backdropPath) ?: posterUrl
+    val large = contentWidth >= 640.dp
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (large) 360.dp else 330.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.Black.copy(alpha = 0.45f))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(22.dp)),
+    ) {
+        // Backdrop, crop anchored right.
+        if (driveId != null) {
+            TmdbArtwork(
+                url = backdropUrl,
+                localPath = art?.localBackdropPath ?: art?.localPosterPath,
+                title = title,
+                modifier = Modifier.matchParentSize(),
+                alignment = Alignment.CenterEnd,
+            )
+        } else {
+            BitmapOrPlaceholder(
+                bitmap = localFrame,
+                fallbackIcon = SmoothIcons.Video,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        // Left vignette .95 / .72 / .25, bottom .96 / .45 / .20.
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = 0.95f),
+                    0.55f to Color.Black.copy(alpha = 0.72f),
+                    1f to Color.Black.copy(alpha = 0.25f),
+                ),
+            ),
+        )
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.20f),
+                    0.55f to Color.Black.copy(alpha = 0.45f),
+                    1f to Color.Black.copy(alpha = 0.96f),
+                ),
+            ),
+        )
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = if (large) 28.dp else 20.dp, vertical = 24.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            if (large) {
+                Box(
+                    modifier = Modifier
+                        .width(if (contentWidth >= 1024.dp) 148.dp else 132.dp)
+                        .aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(16.dp)),
+                ) {
+                    if (driveId != null) {
+                        TmdbArtwork(
+                            url = posterUrl,
+                            localPath = art?.localPosterPath,
+                            title = title,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        BitmapOrPlaceholder(
+                            bitmap = localFrame,
+                            fallbackIcon = SmoothIcons.Video,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(24.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "CONTINUE WATCHING",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.54.sp,
+                    color = SmoothColors.AccentBright,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    title,
+                    fontSize = if (large) 36.sp else 24.sp,
+                    lineHeight = if (large) 40.sp else 29.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val rating = art?.rating?.takeIf { it > 0.0 }
+                    if (rating != null) {
+                        Icon(SmoothIcons.Star, null, tint = SmoothColors.Accent, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            String.format(Locale.US, "%.1f", rating),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SmoothColors.Accent,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    val year = art?.year?.toString() ?: matched?.year
+                    if (year != null) {
+                        Text(year, fontSize = 13.sp, color = Zinc400)
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            when {
+                                driveId != null && art?.isMovie == true -> "Movie"
+                                driveId != null -> "Series"
+                                entry.isExternal -> "External"
+                                else -> "Local"
+                            },
+                            fontSize = 11.sp,
+                            color = Zinc300,
+                        )
+                    }
+                    val ep = listOfNotNull(epTagOf(entry), art?.episodeTitle?.takeIf { it.isNotBlank() })
+                        .joinToString("  ")
+                    if (ep.isNotBlank()) {
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            ep,
+                            fontSize = 12.sp,
+                            color = Zinc400,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                val overview = art?.overview?.takeIf { it.isNotBlank() }
+                if (overview != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        overview,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = Zinc300,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 560.dp),
+                    )
+                }
+                Spacer(Modifier.height(18.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .height(42.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .clickable(onClick = onPlay)
+                            .padding(horizontal = 22.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(SmoothIcons.Play, null, tint = Color.Black, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (entry.finished) "Watch again" else "Play",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Black,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    HeroCircle(
+                        icon = if (isWatchLater) SmoothIcons.BookmarkFilled else SmoothIcons.Plus,
+                        desc = if (isWatchLater) "Saved to watchlist" else "Add to watchlist",
+                        active = isWatchLater,
+                        onClick = onToggleWatchLater,
+                    )
+                    if (onInfo != null) {
+                        Spacer(Modifier.width(10.dp))
+                        HeroCircle(SmoothIcons.Info, "Details", active = false, onClick = onInfo)
+                    }
+                }
+                if (entry.durationMs > 0L) {
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.widthIn(max = 448.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.15f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(entry.progressFraction)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(SmoothColors.BarFrom, SmoothColors.BarTo),
+                                        ),
+                                    ),
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            if (entry.finished) "Finished"
+                            else "${MediaFormat.formatDuration(entry.remainingMs)} left",
+                            fontSize = 12.sp,
+                            color = Zinc400,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroCircle(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    desc: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(
+                if (active) SmoothColors.AccentSoft else Color.Black.copy(alpha = 0.35f),
+            )
+            .border(
+                1.dp,
+                if (active) SmoothColors.AccentBorder else Color.White.copy(alpha = 0.15f),
+                CircleShape,
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = desc,
+            tint = if (active) SmoothColors.AccentBright else Color.White,
+            modifier = Modifier.size(19.dp),
+        )
+    }
+}
+
+@Composable
+private fun LibThumb(
+    entry: LibEntry,
+    viewModel: HomeViewModel,
+    modifier: Modifier = Modifier,
+) {
+    var thumb by remember(entry.key) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(entry.key) {
+        thumb = when (entry) {
+            is LibEntry.Local -> viewModel.loadCardThumb(entry.item)
+            else -> null
+        }
+    }
+    Box(modifier = modifier.background(Color.Black.copy(alpha = 0.35f))) {
+        when (entry) {
+            is LibEntry.Local -> BitmapOrPlaceholder(
+                bitmap = thumb,
+                fallbackIcon = SmoothIcons.Video,
+                modifier = Modifier.fillMaxSize(),
+            )
+            is LibEntry.Club -> TmdbArtwork(
+                url = TmdbImages.backdropUrl(entry.club.backdropPath)
+                    ?: TmdbImages.posterUrl(entry.club.posterPath),
+                localPath = entry.club.localBackdropPath ?: entry.club.localPosterPath,
+                title = entry.club.title,
+                modifier = Modifier.fillMaxSize(),
+            )
+            is LibEntry.DriveHist -> TmdbArtwork(
+                url = TmdbImages.stillUrl(entry.art?.episodeStillPath)
+                    ?: TmdbImages.backdropUrl(entry.art?.backdropPath)
+                    ?: TmdbImages.posterUrl(entry.art?.posterPath),
+                localPath = entry.art?.localBackdropPath ?: entry.art?.localPosterPath,
+                title = entry.title,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BadgePill(text: String, accent: Boolean = false) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (accent) SmoothColors.Accent else Color.Black.copy(alpha = 0.65f))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (accent) SmoothColors.OnAccent else Color.White,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun MediaHubLibCard(
+    entry: LibEntry,
+    history: HistoryEntry?,
+    isWatchLater: Boolean,
+    viewModel: HomeViewModel,
+    modifier: Modifier = Modifier,
+    listMode: Boolean = false,
+    onClick: () -> Unit,
+    onMore: () -> Unit,
+) {
+    val durationMs = when (entry) {
+        is LibEntry.Local -> entry.item.durationMs
+        is LibEntry.DriveHist -> entry.entry.durationMs
+        is LibEntry.Club -> 0L
+    }
+    val meta = when (entry) {
+        is LibEntry.Local -> listOfNotNull(
+            MediaFormat.formatDuration(entry.item.durationMs).takeIf { it.isNotBlank() },
+            MediaFormat.formatSize(entry.item.sizeBytes).takeIf { it.isNotBlank() },
+        ).joinToString(" • ")
+        is LibEntry.Club -> listOfNotNull(
+            entry.club.seasonLabel,
+            MediaFormat.formatSize(entry.club.totalSizeBytes).takeIf { it.isNotBlank() },
+        ).joinToString(" • ")
+        is LibEntry.DriveHist -> listOfNotNull(
+            epTagOf(entry.entry),
+            MediaFormat.formatDuration(entry.entry.durationMs).takeIf { it.isNotBlank() },
+        ).joinToString(" • ")
+    }
+    val shape = RoundedCornerShape(16.dp)
+    if (listMode) {
+        Row(
+            modifier = modifier
+                .clip(shape)
+                .background(Color.Black.copy(alpha = 0.45f))
+                .border(1.dp, Color.White.copy(alpha = 0.06f), shape)
+                .clickable(onClick = onClick)
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box {
+                LibThumb(
+                    entry,
+                    viewModel,
+                    Modifier.width(64.dp).height(40.dp).clip(RoundedCornerShape(10.dp)),
+                )
+                if (history?.finished == true) {
+                    Box(Modifier.align(Alignment.TopStart).padding(4.dp)) { BadgePill("Watched", accent = true) }
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    entry.title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SmoothColors.TextMain,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (meta.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(SmoothIcons.Tv, null, tint = Zinc500, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(meta, fontSize = 12.sp, color = Zinc400, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onMore),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(SmoothIcons.MoreHoriz, "More options", tint = Zinc400, modifier = Modifier.size(20.dp))
+            }
+        }
+        return
+    }
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(Color.Black.copy(alpha = 0.45f))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), shape)
+            .clickable(onClick = onClick),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            LibThumb(entry, viewModel, Modifier.fillMaxSize())
+            if (history?.finished == true) {
+                Box(Modifier.align(Alignment.TopStart).padding(8.dp)) { BadgePill("Watched", accent = true) }
+            } else if (entry is LibEntry.Club) {
+                Box(Modifier.align(Alignment.TopStart).padding(8.dp)) { BadgePill(entry.club.countLabel, accent = true) }
+            }
+            if (isWatchLater) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(SmoothIcons.BookmarkFilled, null, tint = SmoothColors.AccentBright, modifier = Modifier.size(13.dp))
+                }
+            }
+            val dur = MediaFormat.formatDuration(durationMs)
+            if (dur.isNotBlank()) {
+                Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) { BadgePill(dur) }
+            }
+            if (history != null && history.progressFraction > 0.02f && !history.finished) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.15f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(history.progressFraction)
+                            .fillMaxHeight()
+                            .background(
+                                Brush.horizontalGradient(listOf(SmoothColors.BarFrom, SmoothColors.BarTo)),
+                            ),
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    entry.title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SmoothColors.TextMain,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (meta.isNotBlank()) {
+                    Spacer(Modifier.height(5.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(SmoothIcons.Tv, null, tint = Zinc500, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(meta, fontSize = 12.sp, color = Zinc400, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onMore),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(SmoothIcons.MoreHoriz, "More options", tint = Zinc400, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PanelSectionHeader(
+    title: String,
+    trailing: @Composable () -> Unit = {},
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .height(16.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(SmoothColors.Accent),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SmoothColors.TextMain)
+        Spacer(Modifier.weight(1f))
+        trailing()
+    }
+}
+
+@Composable
+private fun CollapsePill(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.35f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        Text("Collapse", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Zinc300)
+    }
+}
+
+@Composable
+private fun PanelDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(Color.White.copy(alpha = 0.06f)),
+    )
+}
+
+@Composable
+private fun HistoryThumb(
+    entry: HistoryEntry,
+    art: DriveArtInfo?,
+    matched: MediaItem?,
+    viewModel: HomeViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val driveId = remember(entry.uri) { DriveHistory.fileId(entry.uri) }
+    var thumb by remember(entry.uri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(entry.uri) {
+        if (driveId == null) {
+            thumb = if (matched != null) viewModel.loadCardThumb(matched)
+            else viewModel.loadHeroFrame(Uri.parse(entry.uri), entry.positionMs, entry.durationMs, true)
+        }
+    }
+    Box(modifier = modifier.background(Color.Black.copy(alpha = 0.35f))) {
+        if (driveId != null) {
+            TmdbArtwork(
+                url = TmdbImages.stillUrl(art?.episodeStillPath)
+                    ?: TmdbImages.backdropUrl(art?.backdropPath)
+                    ?: TmdbImages.posterUrl(art?.posterPath),
+                localPath = art?.localBackdropPath ?: art?.localPosterPath,
+                title = art?.title?.takeIf { it.isNotBlank() } ?: entry.cleanTitle,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            BitmapOrPlaceholder(
+                bitmap = thumb,
+                fallbackIcon = SmoothIcons.Video,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaHubPanel(
+    modifier: Modifier = Modifier,
+    showCw: Boolean,
+    showDownloaded: Boolean,
+    showRecent: Boolean,
+    cwEntries: List<HistoryEntry>,
+    selectedHeroUri: String?,
+    clubs: List<DownloadClub>,
+    historyByDriveId: Map<String, HistoryEntry>,
+    historyMap: Map<String, HistoryEntry>,
+    driveArt: Map<String, DriveArtInfo>,
+    allItems: List<MediaItem>,
+    recentLocal: List<MediaItem>,
+    recentDrive: List<HistoryEntry>,
+    useDriveRecent: Boolean,
+    recentUnwatched: Boolean,
+    onRecentTab: (Boolean) -> Unit,
+    viewModel: HomeViewModel,
+    onCollapse: () -> Unit,
+    onSelectHero: (HistoryEntry) -> Unit,
+    onPlayHistory: (HistoryEntry) -> Unit,
+    onPlayClub: (DownloadClub) -> Unit,
+    onPlayItem: (MediaItem) -> Unit,
+    onDetails: (MediaItem) -> Unit,
+    onOpenDriveGroup: (String) -> Unit,
+) {
+    val shape = RoundedCornerShape(22.dp)
+    var firstSection = true
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.Black.copy(alpha = 0.36f),
+                        Color.Black.copy(alpha = 0.52f),
+                    ),
+                ),
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        if (showCw) {
+            firstSection = false
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PanelSectionHeader("Continue Watching") {
+                    val active = cwEntries.count { !it.finished }
+                    Text(
+                        "$active active",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SmoothColors.AccentBright,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    CollapsePill(onCollapse)
+                }
+                if (cwEntries.isEmpty()) {
+                    Text("Nothing in progress yet.", fontSize = 12.sp, color = Zinc500)
+                }
+                cwEntries.take(8).forEach { entry ->
+                    val art = DriveHistory.fileId(entry.uri)?.let { driveArt[it] }
+                    val selected = entry.uri == selectedHeroUri
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (selected) SmoothColors.AccentSoft else Color.Transparent,
+                            )
+                            .border(
+                                1.dp,
+                                if (selected) SmoothColors.AccentBorder
+                                else Color.Transparent,
+                                RoundedCornerShape(16.dp),
+                            )
+                            .clickable { onSelectHero(entry) }
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(96.dp)
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                        ) {
+                            HistoryThumb(
+                                entry = entry,
+                                art = art,
+                                matched = allItems.firstOrNull { it.uriString == entry.uri },
+                                viewModel = viewModel,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (entry.durationMs > 0L && !entry.finished) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .background(Color.White.copy(alpha = 0.15f)),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(entry.progressFraction)
+                                            .fillMaxHeight()
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    listOf(SmoothColors.BarFrom, SmoothColors.BarTo),
+                                                ),
+                                            ),
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                art?.title?.takeIf { it.isNotBlank() } ?: entry.cleanTitle,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SmoothColors.TextMain,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                listOfNotNull(
+                                    epTagOf(entry),
+                                    art?.episodeTitle?.takeIf { it.isNotBlank() },
+                                    when {
+                                        entry.finished -> "Watched"
+                                        entry.durationMs > 0L ->
+                                            "${MediaFormat.formatDuration(entry.remainingMs)} left"
+                                        else -> null
+                                    },
+                                ).joinToString("  •  ").ifBlank { "Started" },
+                                fontSize = 11.sp,
+                                color = Zinc400,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(SmoothColors.Accent)
+                                .clickable { onPlayHistory(entry) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                SmoothIcons.Play,
+                                contentDescription = "Play",
+                                tint = SmoothColors.OnAccent,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showDownloaded) {
+            if (!firstSection) PanelDivider()
+            val collapseHere = firstSection
+            firstSection = false
+            val moviesBytes = clubs.filter { it.isMovie }.sumOf { it.totalSizeBytes }
+            val seriesBytes = clubs.filter { !it.isMovie }.sumOf { it.totalSizeBytes }
+            val totalBytes = moviesBytes + seriesBytes
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PanelSectionHeader("Downloaded") {
+                    Text(
+                        gbText(totalBytes),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SmoothColors.AccentBright,
+                    )
+                    if (collapseHere) {
+                        Spacer(Modifier.width(8.dp))
+                        CollapsePill(onCollapse)
+                    }
+                }
+                // Storage mix: Movies (theme gradient) vs Series (sky).
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(8.dp).clip(CircleShape).background(
+                            Brush.horizontalGradient(listOf(SmoothColors.BarFrom, SmoothColors.BarTo)),
+                        ),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Movies ${gbText(moviesBytes)}", fontSize = 11.sp, color = Zinc400)
+                    Spacer(Modifier.width(14.dp))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(SkyBar))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Series ${gbText(seriesBytes)}", fontSize = 11.sp, color = Zinc400)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.10f)),
+                ) {
+                    if (totalBytes > 0L) {
+                        Row(Modifier.fillMaxSize()) {
+                            if (moviesBytes > 0L) {
+                                Box(
+                                    Modifier
+                                        .weight(moviesBytes.toFloat())
+                                        .fillMaxHeight()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(SmoothColors.BarFrom, SmoothColors.BarTo),
+                                            ),
+                                        ),
+                                )
+                            }
+                            if (seriesBytes > 0L) {
+                                Box(
+                                    Modifier
+                                        .weight(seriesBytes.toFloat())
+                                        .fillMaxHeight()
+                                        .background(SkyBar),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (clubs.isEmpty()) {
+                    Text("No downloads yet.", fontSize = 12.sp, color = Zinc500)
+                }
+                clubs.take(10).forEach { club ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onPlayClub(club) }
+                            .padding(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(48.dp)
+                                .height(64.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                        ) {
+                            TmdbArtwork(
+                                url = TmdbImages.posterUrl(club.posterPath),
+                                localPath = club.localPosterPath,
+                                title = club.title,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                club.title,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SmoothColors.TextMain,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                listOfNotNull(
+                                    club.seasonLabel.takeIf { !club.isMovie },
+                                    MediaFormat.formatSize(club.totalSizeBytes)
+                                        .takeIf { it.isNotBlank() },
+                                ).joinToString(" • "),
+                                fontSize = 11.sp,
+                                color = Zinc400,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(SmoothColors.AccentSoft)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    club.countLabel,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SmoothColors.AccentBright,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(SmoothColors.Accent)
+                                .clickable { onPlayClub(club) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                SmoothIcons.Play,
+                                contentDescription = "Play offline",
+                                tint = SmoothColors.OnAccent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showRecent) {
+            if (!firstSection) PanelDivider()
+            val collapseHere = firstSection
+            firstSection = false
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PanelSectionHeader("Recently Added") {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.35f))
+                            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+                            .padding(3.dp),
+                    ) {
+                        listOf(false to "All", true to "Unwatched").forEach { (unwatched, label) ->
+                            val active = recentUnwatched == unwatched
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (active) SmoothColors.Accent else Color.Transparent,
+                                    )
+                                    .clickable { onRecentTab(unwatched) }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    label,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (active) SmoothColors.OnAccent else Zinc400,
+                                )
+                            }
+                        }
+                    }
+                    if (collapseHere) {
+                        Spacer(Modifier.width(8.dp))
+                        CollapsePill(onCollapse)
+                    }
+                }
+                if (useDriveRecent) {
+                    if (recentDrive.isEmpty()) {
+                        Text("No Drive titles yet.", fontSize = 12.sp, color = Zinc500)
+                    }
+                    recentDrive.forEach { entry ->
+                        val art = DriveHistory.fileId(entry.uri)?.let { driveArt[it] }
+                        RecentRow(
+                            title = art?.title?.takeIf { it.isNotBlank() } ?: entry.cleanTitle,
+                            durationMs = entry.durationMs,
+                            watched = entry.finished,
+                            meta = listOfNotNull(
+                                epTagOf(entry),
+                                MediaFormat.formatDuration(entry.durationMs)
+                                    .takeIf { it.isNotBlank() },
+                            ).joinToString(" • "),
+                            thumb = { m ->
+                                HistoryThumb(entry, art, null, viewModel, m)
+                            },
+                            onClick = { onPlayHistory(entry) },
+                            onMore = {
+                                val gk = art?.groupKey.orEmpty()
+                                if (gk.isNotBlank()) onOpenDriveGroup(gk) else onPlayHistory(entry)
+                            },
+                        )
+                    }
+                } else {
+                    if (recentLocal.isEmpty()) {
+                        Text("No local videos yet.", fontSize = 12.sp, color = Zinc500)
+                    }
+                    recentLocal.forEach { item ->
+                        RecentRow(
+                            title = item.cleanTitle,
+                            durationMs = item.durationMs,
+                            watched = historyMap[item.uriString]?.finished == true,
+                            meta = listOfNotNull(
+                                MediaFormat.formatDuration(item.durationMs)
+                                    .takeIf { it.isNotBlank() },
+                                MediaFormat.formatSize(item.sizeBytes).takeIf { it.isNotBlank() },
+                            ).joinToString(" • "),
+                            thumb = { m ->
+                                var thumb by remember(item.uriString) {
+                                    mutableStateOf<Bitmap?>(null)
+                                }
+                                LaunchedEffect(item.uriString) {
+                                    thumb = viewModel.loadCardThumb(item)
+                                }
+                                BitmapOrPlaceholder(
+                                    bitmap = thumb,
+                                    fallbackIcon = SmoothIcons.Video,
+                                    modifier = m,
+                                )
+                            },
+                            onClick = { onPlayItem(item) },
+                            onMore = { onDetails(item) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentRow(
+    title: String,
+    durationMs: Long,
+    watched: Boolean,
+    meta: String,
+    thumb: @Composable (Modifier) -> Unit,
+    onClick: () -> Unit,
+    onMore: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(96.dp)
+                .height(56.dp)
+                .clip(RoundedCornerShape(12.dp)),
+        ) {
+            thumb(Modifier.fillMaxSize())
+            val dur = MediaFormat.formatDuration(durationMs)
+            if (dur.isNotBlank()) {
+                Box(Modifier.align(Alignment.BottomEnd).padding(5.dp)) { BadgePill(dur) }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = SmoothColors.TextMain,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (watched) {
+                    BadgePill("Watched", accent = true)
+                    Spacer(Modifier.width(6.dp))
+                }
+                if (meta.isNotBlank()) {
+                    Text(
+                        meta,
+                        fontSize = 11.sp,
+                        color = Zinc400,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onMore),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(SmoothIcons.MoreVert, "Details", tint = Zinc400, modifier = Modifier.size(18.dp))
+        }
+    }
+}

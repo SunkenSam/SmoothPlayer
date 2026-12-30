@@ -100,6 +100,21 @@ object SmoothColors {
     val DrawerRowActive: Color get() = preset.accent.copy(alpha = 0.16f)
     val DrawerSurface: Color get() = preset.glassTop
     val SheetBg: Color get() = preset.glassBot
+    // Opaque frosted sheet (v3.2.2 Settings fix): glassBot composited
+    // over the theme canvas, alpha forced to 1 so content behind a
+    // sheet can never show through.
+    val SheetBgSolid: Color
+        get() {
+            val g = preset.glassBot
+            val c = preset.canvas
+            val a = g.alpha
+            return Color(
+                red = g.red * a + c.red * (1f - a),
+                green = g.green * a + c.green * (1f - a),
+                blue = g.blue * a + c.blue * (1f - a),
+                alpha = 1f,
+            )
+        }
     val Scrim = Color(0xB8000000)
     val OverlayDim = Color(0x52000000)
     val GradientDark = Color(0xEB050505)

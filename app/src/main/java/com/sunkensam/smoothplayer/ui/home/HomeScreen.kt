@@ -299,6 +299,24 @@ fun HomeScreen(
                 onDownloadsClick = onOpenDownloads,
             )
             Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+            if (state.selectedTab == HomeTab.HOME && state.folderFilter == null) {
+                // Media Hub Home redesign (v3.2.2); other tabs keep the
+                // grid below unchanged.
+                MediaHubHome(
+                    state = state,
+                    viewModel = viewModel,
+                    driveArt = driveArt,
+                    onPlayItem = onPlayItem,
+                    onPlayHistory = onPlayHistory,
+                    onPlayDriveFile = onPlayDriveFile,
+                    onOpenDriveGroup = onOpenDriveGroup,
+                    onDetails = { detailsItem = it },
+                    onMore = openActionSheet,
+                    onRequestPermission = onRequestPermission,
+                    onOpenFile = onOpenFile,
+                    onOpenStream = { showStreamSheet = true },
+                )
+            } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 modifier = Modifier.fillMaxSize(),
@@ -615,6 +633,7 @@ fun HomeScreen(
                 }
             }
             }
+            }
         }
     }
 
@@ -694,7 +713,7 @@ fun HomeScreen(
 }
 
 /** TMDB art/meta joined for one Drive history entry (poster, backdrop, episode). */
-private data class DriveArtInfo(
+internal data class DriveArtInfo(
     val groupKey: String = "",
     val title: String = "",
     val posterPath: String? = null,
@@ -1594,7 +1613,7 @@ private fun HistoryCard(
 }
 
 @Composable
-private fun EmptyStateCard(
+internal fun EmptyStateCard(
     icon: ImageVector,
     title: String,
     subtitle: String,

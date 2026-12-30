@@ -67,13 +67,14 @@ import java.util.Locale
 @Composable
 fun SmoothSheetContainer(
     onDismiss: () -> Unit,
+    containerColor: Color = SmoothColors.SheetBg,
     content: @Composable () -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
-        containerColor = SmoothColors.SheetBg,
+        containerColor = containerColor,
         contentColor = SmoothColors.TextMain,
         dragHandle = {
             Box(
@@ -413,7 +414,7 @@ fun SettingsAndAboutBottomSheet(
         "Quick Actions", "Appearance", "Playback & Gestures", "Library",
         "Drive & TMDB", "Downloads", "About",
     )
-    SmoothSheetContainer(onDismiss = onDismiss) {
+    SmoothSheetContainer(onDismiss = onDismiss, containerColor = SmoothColors.SheetBgSolid) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
                 SmoothLogoBadge(size = 38.dp)
