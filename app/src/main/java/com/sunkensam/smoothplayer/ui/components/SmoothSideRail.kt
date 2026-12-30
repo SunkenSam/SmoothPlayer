@@ -40,9 +40,9 @@ import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 
 /**
- * Frosted glass navigation rail on the left edge of every main screen.
- * Scrolls safely on short landscape viewports and reflects the active theme
- * and glass style with a subtle vertical tint gradient and right hairline edge.
+ * Seamless left-edge navigation rail sitting directly on the dark left fade
+ * of [com.sunkensam.smoothplayer.ui.theme.AmbientBackground] with no visible
+ * seam or border. Scrolls safely on short landscape viewports.
  */
 @Composable
 fun SmoothSideRail(
@@ -62,14 +62,7 @@ fun SmoothSideRail(
         modifier = modifier
             .width(66.dp)
             .fillMaxHeight()
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(
-                        SmoothColors.RailBg,
-                        SmoothColors.GlassBot.copy(alpha = (SmoothColors.RailBg.alpha * 0.92f).coerceIn(0.28f, 0.94f)),
-                    ),
-                ),
-            ),
+            .background(Color.Transparent),
     ) {
         Column(
             modifier = Modifier
@@ -185,22 +178,6 @@ fun SmoothSideRail(
                 onClick = onSettingsClick,
             )
         }
-        // Subtle specular right edge separating the rail from ambient content
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .width(1.dp)
-                .fillMaxHeight()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            SmoothColors.GlassSpecularTop,
-                            SmoothColors.GlassBorder,
-                            SmoothColors.GlassSpecularBot,
-                        ),
-                    ),
-                ),
-        )
     }
 }
 

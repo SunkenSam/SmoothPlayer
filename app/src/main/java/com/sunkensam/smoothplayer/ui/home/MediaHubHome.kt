@@ -193,10 +193,32 @@ internal fun MediaHubHome(
     val showDownloaded = dock != DockFilter.LOCAL
     val showRecent = dock != DockFilter.OFFLINE
 
-    val cwEntries = remember(state.history, dock) {
-        when (dock) {
+    val cwEntries = remember(state.history, dock, driveArt) {
+        val base = when (dock) {
             DockFilter.DRIVE -> state.history.filter { isDrive(it) }
             else -> state.history
+        }.sortedByDescending { it.lastPlayedAt }
+        val episodeSuffix = Regex("""(?i)\s*[-–—.]*\s*(S\d{1,2}\s*E\d{1,3}(?:\s*[-–]E?\d{1,3})?|\b\d{1,2}x\d{1,3}\b|\bEpisode\s*\d+\b|\bEp\.?\s*\d+\b|\bPart\s*\d+\b).*$""")
+        val seen = HashSet<String>()
+        buildList {
+            for (entry in base) {
+                val fid = DriveHistory.fileId(entry.uri)
+                val art = fid?.let { driveArt[it] }
+                val seriesKey = when {
+                    art != null && art.groupKey.isNotBlank() -> "grp:${art.groupKey.lowercase(Locale.US)}"
+                    art != null && art.title.isNotBlank() -> "title:${art.title.trim().lowercase(Locale.US)}"
+                    else -> {
+                        val stripped = entry.cleanTitle.replace(episodeSuffix, "").trim().lowercase(Locale.US)
+                        if (stripped.length >= 2 && stripped != entry.cleanTitle.trim().lowercase(Locale.US)) {
+                            "show:$stripped"
+                        } else {
+                            "uri:${entry.uri}"
+                        }
+                    }
+                }
+                if (seen.add(seriesKey)) add(entry)
+                if (size >= 5) break
+            }
         }
     }
     val heroEntry = cwEntries.firstOrNull { it.uri == selectedHeroUri } ?: cwEntries.firstOrNull()
@@ -483,7 +505,7 @@ internal fun MediaHubHome(
                 lineHeight = 24.sp,
                 fontWeight = FontWeight.Bold,
                 color = SmoothColors.TextMain,
-                modifier = Modifier.padding(start = 20.dp, top = statusTop + 14.dp, bottom = 16.dp),
+                modifier = Modifier.padding(start = 20.dp, top = statusTop + 10.dp, bottom = 12.dp),
             )
             if (wide) {
                 Row(
@@ -736,7 +758,7 @@ private fun MediaHubHero(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = if (large) 360.dp else 330.dp)
+            .heightIn(min = if (large) 316.dp else 292.dp)
             .frostedGlass(RoundedCornerShape(22.dp)),
     ) {
         // Backdrop, crop anchored right.
@@ -779,7 +801,12 @@ private fun MediaHubHero(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = if (large) 28.dp else 20.dp, vertical = 24.dp),
+                .padding(
+                    start = if (large) 28.dp else 20.dp,
+                    end = if (large) 28.dp else 20.dp,
+                    top = 28.dp,
+                    bottom = 24.dp,
+                ),
             verticalAlignment = Alignment.Bottom,
         ) {
             if (large) {
@@ -1327,7 +1354,7 @@ private fun MediaHubPanel(
                 if (cwEntries.isEmpty()) {
                     Text("Nothing in progress yet.", fontSize = 12.sp, color = Zinc500)
                 }
-                cwEntries.take(8).forEach { entry ->
+                cwEntries.take(5).forEach { entry ->
                     val art = DriveHistory.fileId(entry.uri)?.let { driveArt[it] }
                     val selected = entry.uri == selectedHeroUri
                     Row(

@@ -33,6 +33,22 @@ data class DoubleTapFeedback(
     val seq: Int,
 )
 
+data class PlayerQueueEntry(
+    val id: String,
+    val isDrive: Boolean,
+    val driveFileId: String? = null,
+    val mediaItem: MediaItem? = null,
+    val title: String,
+    val metaLine: String,
+    val overview: String = "",
+    val stillUrl: String? = null,
+    val localThumbPath: String? = null,
+    val durationMs: Long = 0L,
+    val watched: Boolean = false,
+    val isCurrent: Boolean = false,
+    val isDownloaded: Boolean = false,
+)
+
 data class PlayerUiState(
     val uriString: String = "",
     val cleanTitle: String = "Smooth Player",
@@ -67,6 +83,9 @@ data class PlayerUiState(
     val sleepTimerRemainingSec: Int? = null,
     val sleepAtEndOfVideo: Boolean = false,
     val upNextItems: List<MediaItem> = emptyList(),
+    val queueEntries: List<PlayerQueueEntry> = emptyList(),
+    val queueHeaderTitle: String = "Episodes",
+    val queueHeaderSubtitle: String = "",
     val chapters: List<ChapterInfo> = emptyList(),
     val fileInfo: FileMediaInfo = FileMediaInfo(),
     val abLoopASec: Double? = null,
@@ -116,4 +135,19 @@ data class PlayerUiState(
             abLoopASec != null -> "A set"
             else -> "Off"
         }
+
+    val currentQueueIndex: Int
+        get() = queueEntries.indexOfFirst { it.isCurrent }
+
+    val hasPrevInQueue: Boolean
+        get() = currentQueueIndex > 0
+
+    val hasNextInQueue: Boolean
+        get() {
+            val idx = currentQueueIndex
+            return idx >= 0 && idx + 1 < queueEntries.size
+        }
+
+    val hasQueue: Boolean
+        get() = queueEntries.isNotEmpty()
 }

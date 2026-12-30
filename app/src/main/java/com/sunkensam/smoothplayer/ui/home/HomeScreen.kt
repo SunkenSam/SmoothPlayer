@@ -709,6 +709,7 @@ fun HomeScreen(
             onRescan = viewModel::rescan,
             onClearHistory = viewModel::clearHistory,
             onThemePreset = viewModel::setThemePresetId,
+            onAccentPreset = viewModel::setAccentPresetId,
             onGlassStyle = viewModel::setGlassStyleId,
             onUiScale = viewModel::setUiScalePercent,
             onDismiss = { showSettingsSheet = false },

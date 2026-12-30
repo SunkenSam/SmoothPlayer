@@ -32,7 +32,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,6 +56,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -76,6 +80,7 @@ import com.sunkensam.smoothplayer.ui.components.SmoothLogoBadge
 import com.sunkensam.smoothplayer.ui.components.SmoothSeekBar
 import com.sunkensam.smoothplayer.ui.components.SmoothToggle
 import com.sunkensam.smoothplayer.ui.components.ThinDivider
+import com.sunkensam.smoothplayer.ui.drive.TmdbArtwork
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
@@ -107,6 +112,8 @@ interface PlayerDrawerActions {
     fun onToggleLock(locked: Boolean)
     fun onSetSleepTimer(minutes: Int?, endOfVideo: Boolean)
     fun onPlayQueueItem(item: MediaItem)
+    fun onPlayQueueEntry(entry: PlayerQueueEntry) {}
+    fun onToggleQueueEntryWatched(entry: PlayerQueueEntry) {}
     fun onJumpToChapter(timeSec: Double)
     fun onCycleAbLoop()
     fun onFrameStep(forward: Boolean)
@@ -247,11 +254,26 @@ fun PlayerDrawerOverlay(
                 }
         }
 
+        val isQueuePage = state.drawerPage == DrawerPage.UP_NEXT
         Column(
             modifier = panelModifier
                 .clip(panelShape)
-                .background(SmoothColors.sheetBrush(), panelShape)
-                .border(1.dp, SmoothColors.rimBrush(accent = false), panelShape)
+                .then(
+                    if (isQueuePage && !isPortraitSheet) {
+                        Modifier.background(
+                            Brush.horizontalGradient(
+                                0f to Color.Black.copy(alpha = 0.72f),
+                                0.35f to SmoothColors.SheetBgSolid.copy(alpha = 0.90f),
+                                1f to SmoothColors.SheetBgSolid.copy(alpha = 0.96f),
+                            ),
+                            panelShape,
+                        )
+                    } else {
+                        Modifier
+                            .background(SmoothColors.sheetBrush(), panelShape)
+                            .border(1.dp, SmoothColors.rimBrush(accent = false), panelShape)
+                    },
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -279,15 +301,15 @@ fun PlayerDrawerOverlay(
                 }
             }
 
-            // Fixed header
+            // Fixed header (Episodes / Queue gets dedicated large title + subtitle header)
             DrawerHeader(
                 state = state,
                 onBack = actions::onBack,
                 onClose = actions::onClose,
             )
-            ThinDivider()
+            if (!isQueuePage) ThinDivider()
 
-            // Scrollable page body (B8 / Item 6)
+            // Page body — UP_NEXT uses LazyColumn directly to avoid nested scroll crashes
             AnimatedContent(
                 targetState = state.drawerPage,
                 transitionSpec = {
@@ -304,37 +326,43 @@ fun PlayerDrawerOverlay(
                     .fillMaxWidth(),
                 label = "drawerPage",
             ) { page ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    when (page) {
-                        DrawerPage.MAIN -> DrawerMainMenu(state, actions)
-                        DrawerPage.SPEED -> DrawerSpeedPage(state, actions)
-                        DrawerPage.AUDIO -> DrawerAudioPage(state, actions)
-                        DrawerPage.SUBTITLES -> DrawerSubtitlesPage(state, actions)
-                        DrawerPage.SUBTITLE_STYLE -> DrawerSubtitleStylePage(state, actions)
-                        DrawerPage.ASPECT -> DrawerAspectPage(state, actions)
-                        DrawerPage.SLEEP_TIMER -> DrawerSleepTimerPage(state, actions)
-                        DrawerPage.UP_NEXT -> DrawerUpNextPage(state, actions)
-                        DrawerPage.FILE_INFO -> DrawerFileInfoPage(state)
-                        DrawerPage.CHAPTERS -> DrawerChaptersPage(state, actions)
+                if (page == DrawerPage.UP_NEXT) {
+                    DrawerUpNextPage(state, actions)
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        when (page) {
+                            DrawerPage.MAIN -> DrawerMainMenu(state, actions)
+                            DrawerPage.SPEED -> DrawerSpeedPage(state, actions)
+                            DrawerPage.AUDIO -> DrawerAudioPage(state, actions)
+                            DrawerPage.SUBTITLES -> DrawerSubtitlesPage(state, actions)
+                            DrawerPage.SUBTITLE_STYLE -> DrawerSubtitleStylePage(state, actions)
+                            DrawerPage.ASPECT -> DrawerAspectPage(state, actions)
+                            DrawerPage.SLEEP_TIMER -> DrawerSleepTimerPage(state, actions)
+                            DrawerPage.UP_NEXT -> Unit
+                            DrawerPage.FILE_INFO -> DrawerFileInfoPage(state)
+                            DrawerPage.CHAPTERS -> DrawerChaptersPage(state, actions)
+                        }
+                        Spacer(Modifier.height(10.dp))
                     }
-                    Spacer(Modifier.height(10.dp))
                 }
             }
 
-            // Fixed seekable NOW PLAYING footer (Plan 2C)
-            ThinDivider()
-            DrawerNowPlayingFooter(
-                positionSec = state.positionSec,
-                durationSec = state.durationSec,
-                bufferedSec = state.cacheSec,
-                onSeek = actions::onFooterSeek,
-                onSeekFinished = actions::onFooterSeekFinished,
-            )
+            // Fixed seekable NOW PLAYING footer (Plan 2C) — hidden on full-height Episodes view
+            if (!isQueuePage) {
+                ThinDivider()
+                DrawerNowPlayingFooter(
+                    positionSec = state.positionSec,
+                    durationSec = state.durationSec,
+                    bufferedSec = state.cacheSec,
+                    onSeek = actions::onFooterSeek,
+                    onSeekFinished = actions::onFooterSeekFinished,
+                )
+            }
         }
     }
 }
@@ -364,6 +392,50 @@ private fun DrawerHeader(
                     color = SmoothColors.TextMain,
                     modifier = Modifier.weight(1f),
                 )
+            } else if (state.drawerPage == DrawerPage.UP_NEXT) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.queueHeaderTitle.ifBlank { "Episodes" },
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SmoothColors.TextMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (state.queueHeaderSubtitle.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = state.queueHeaderSubtitle,
+                            fontSize = 13.sp,
+                            color = SmoothColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(SmoothIcons.ArrowBack, contentDescription = "Back", tint = SmoothColors.TextMain, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .clickable(onClick = onClose),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(SmoothIcons.Close, contentDescription = "Close", tint = SmoothColors.TextMain, modifier = Modifier.size(17.dp))
+                }
             } else {
                 RoundIconAction(
                     icon = SmoothIcons.ArrowBack,
@@ -379,14 +451,14 @@ private fun DrawerHeader(
                     color = SmoothColors.TextMain,
                     modifier = Modifier.weight(1f),
                 )
+                RoundIconAction(
+                    icon = SmoothIcons.Close,
+                    contentDescription = "Close drawer",
+                    onClick = onClose,
+                    size = 36.dp,
+                    tint = SmoothColors.TextSecondary,
+                )
             }
-            RoundIconAction(
-                icon = SmoothIcons.Close,
-                contentDescription = "Close drawer",
-                onClick = onClose,
-                size = 36.dp,
-                tint = SmoothColors.TextSecondary,
-            )
         }
 
         if (state.drawerPage == DrawerPage.MAIN) {
@@ -478,12 +550,15 @@ private fun DrawerMainMenu(state: PlayerUiState, actions: PlayerDrawerActions) {
         accentValue = state.sleepTimerRemainingSec != null || state.sleepAtEndOfVideo,
         onClick = { actions.onNavigate(DrawerPage.SLEEP_TIMER) },
     )
-    if (state.upNextItems.isNotEmpty()) {
+    if (state.queueEntries.isNotEmpty() || state.upNextItems.isNotEmpty()) {
+        val count = if (state.queueEntries.isNotEmpty()) state.queueEntries.size else state.upNextItems.size
+        val label = if (state.queueEntries.isNotEmpty()) state.queueHeaderTitle else "Up next"
+        val unit = if (label.equals("Episodes", ignoreCase = true)) "episodes" else "items"
         ThinDivider()
         DrawerMenuRow(
             icon = SmoothIcons.Queue,
-            label = "Up next",
-            value = "${state.upNextItems.size} files",
+            label = label,
+            value = "$count $unit",
             onClick = { actions.onNavigate(DrawerPage.UP_NEXT) },
         )
     }
@@ -936,63 +1011,217 @@ private fun DrawerSleepTimerPage(state: PlayerUiState, actions: PlayerDrawerActi
 
 @Composable
 private fun DrawerUpNextPage(state: PlayerUiState, actions: PlayerDrawerActions) {
-    if (state.upNextItems.isEmpty()) {
-        Text("No other files found in this folder.", fontSize = 13.sp, color = SmoothColors.TextSecondary)
+    val entries = remember(state.queueEntries, state.upNextItems, state.uriString) {
+        if (state.queueEntries.isNotEmpty()) {
+            state.queueEntries
+        } else {
+            state.upNextItems.mapIndexed { idx, item ->
+                PlayerQueueEntry(
+                    id = item.uriString,
+                    isDrive = false,
+                    mediaItem = item,
+                    title = item.cleanTitle,
+                    metaLine = listOfNotNull(
+                        if (state.upNextItems.size > 1) "#${idx + 1}" else null,
+                        MediaFormat.formatDuration(item.durationMs).takeIf { item.durationMs > 0L },
+                    ).joinToString(" · "),
+                    durationMs = item.durationMs,
+                    isCurrent = item.uriString == state.uriString,
+                )
+            }
+        }
+    }
+
+    if (entries.isEmpty()) {
+        Box(
+            modifier = Modifier.fillMaxSize().padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    SmoothIcons.Clapperboard,
+                    contentDescription = null,
+                    tint = SmoothColors.TextTertiary,
+                    modifier = Modifier.size(34.dp),
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "No other episodes or files in this queue.",
+                    fontSize = 13.sp,
+                    color = SmoothColors.TextSecondary,
+                )
+            }
+        }
         return
     }
+
+    val listState = rememberLazyListState()
+    val currentIdx = entries.indexOfFirst { it.isCurrent }
+    LaunchedEffect(entries.size, currentIdx) {
+        if (currentIdx > 0) {
+            listState.scrollToItem((currentIdx - 1).coerceAtLeast(0))
+        }
+    }
+
     LazyColumn(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 460.dp),
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(
-            count = state.upNextItems.size,
-            key = { state.upNextItems[it].uriString },
-        ) { index ->
-            val item = state.upNextItems[index]
-            val isCurrent = item.uriString == state.uriString
-            val thumbState = androidx.compose.runtime.produceState<Bitmap?>(null, item.uriString) {
-                value = actions.loadThumb(item)
-            }
+        itemsIndexed(
+            items = entries,
+            key = { _, e -> e.id },
+        ) { _, entry ->
+            val cardShape = RoundedCornerShape(14.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isCurrent) SmoothColors.DrawerRowActive else Color.Transparent)
-                    .clickable { actions.onPlayQueueItem(item) }
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .clip(cardShape)
+                    .background(
+                        if (entry.isCurrent) SmoothColors.Accent.copy(alpha = 0.14f)
+                        else Color.White.copy(alpha = 0.04f),
+                        cardShape,
+                    )
+                    .border(
+                        width = if (entry.isCurrent) 1.5.dp else 0.75.dp,
+                        color = if (entry.isCurrent) SmoothColors.Accent.copy(alpha = 0.85f)
+                        else Color.White.copy(alpha = 0.07f),
+                        shape = cardShape,
+                    )
+                    .clickable { actions.onPlayQueueEntry(entry) }
+                    .padding(10.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                BitmapOrPlaceholder(
-                    bitmap = thumbState.value,
-                    fallbackIcon = if (item.isVideo) SmoothIcons.Video else SmoothIcons.Audio,
+                // 16:9 Thumbnail with equalizer bars when active or clapperboard fallback
+                Box(
                     modifier = Modifier
-                        .width(74.dp)
+                        .width(108.dp)
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(7.dp)),
-                )
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF23262C)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (entry.isDrive && (!entry.stillUrl.isNullOrBlank() || !entry.localThumbPath.isNullOrBlank())) {
+                        TmdbArtwork(
+                            url = entry.stillUrl,
+                            localPath = entry.localThumbPath,
+                            title = entry.title,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else if (!entry.isDrive && entry.mediaItem != null) {
+                        val thumbState = androidx.compose.runtime.produceState<Bitmap?>(null, entry.id) {
+                            value = actions.loadThumb(entry.mediaItem)
+                        }
+                        if (thumbState.value != null) {
+                            BitmapOrPlaceholder(
+                                bitmap = thumbState.value,
+                                fallbackIcon = SmoothIcons.Clapperboard,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                SmoothIcons.Clapperboard,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.55f),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    } else {
+                        Icon(
+                            SmoothIcons.Clapperboard,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.55f),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    if (entry.isCurrent) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.42f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            NowPlayingBars()
+                        }
+                    }
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(
+                            text = entry.title,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SmoothColors.TextMain,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .clickable { actions.onToggleQueueEntryWatched(entry) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = SmoothIcons.CheckCircle,
+                                contentDescription = if (entry.watched) "Mark unwatched" else "Mark watched",
+                                tint = if (entry.watched) SmoothColors.Accent else Color.White.copy(alpha = 0.30f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                     Text(
-                        text = item.cleanTitle,
-                        fontSize = 13.sp,
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isCurrent) SmoothColors.Accent else SmoothColors.TextMain,
-                        maxLines = 2,
+                        text = if (entry.isCurrent) "Now playing" else entry.metaLine.ifBlank { "Ready to play" },
+                        fontSize = 12.sp,
+                        fontWeight = if (entry.isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (entry.isCurrent) SmoothColors.Accent else SmoothColors.TextSecondary,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = if (isCurrent) "Playing now" else MediaFormat.formatDuration(item.durationMs),
-                        fontSize = 11.sp,
-                        color = SmoothColors.TextSecondary,
-                    )
-                }
-                if (isCurrent) {
-                    Icon(SmoothIcons.Check, null, tint = SmoothColors.Accent, modifier = Modifier.size(18.dp))
+                    if (entry.overview.isNotBlank()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = entry.overview,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            color = SmoothColors.TextSecondary.copy(alpha = 0.85f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else if (!entry.isDrive) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = if (entry.watched) "Watched" else "In queue",
+                            fontSize = 11.sp,
+                            color = SmoothColors.TextTertiary,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
-            ThinDivider()
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingBars() {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier.height(18.dp),
+    ) {
+        listOf(10.dp, 16.dp, 12.dp).forEach { barH ->
+            Box(
+                modifier = Modifier
+                    .width(3.5.dp)
+                    .height(barH)
+                    .clip(CircleShape)
+                    .background(Color.White),
+            )
         }
     }
 }

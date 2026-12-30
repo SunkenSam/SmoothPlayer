@@ -87,6 +87,8 @@ interface PlayerScreenCallbacks {
     fun onSkipIntro() {}
     fun onContinueWatching() {}
     fun onStopWatching() {}
+    fun onPrevInQueue() {}
+    fun onNextInQueue() {}
     fun onDismissError()
 }
 
@@ -455,60 +457,87 @@ fun PlayerScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val iconSize = if (isTablet) 46.dp else 40.dp
+                        val compactBar = !isTablet && !state.isLandscape
                         RoundIconAction(
                             icon = SmoothIcons.Rotate,
                             contentDescription = "Rotate screen",
                             onClick = callbacks::onToggleOrientation,
-                            size = 46.dp,
+                            size = iconSize,
                         )
                         RoundIconAction(
                             icon = SmoothIcons.AspectRatio,
                             contentDescription = "Aspect ratio",
                             onClick = callbacks::onCycleAspect,
-                            size = 46.dp,
+                            size = iconSize,
                         )
                         // Item 14: CC opens Subtitles page directly!
                         RoundIconAction(
                             icon = SmoothIcons.Subtitles,
                             contentDescription = "Subtitles",
                             onClick = { callbacks.onOpenDrawerPage(DrawerPage.SUBTITLES) },
-                            size = 46.dp,
+                            size = iconSize,
                         )
                         // Item 14: Speaker opens Audio page directly!
                         RoundIconAction(
                             icon = SmoothIcons.VolumeUp,
                             contentDescription = "Audio",
                             onClick = { callbacks.onOpenDrawerPage(DrawerPage.AUDIO) },
-                            size = 46.dp,
+                            size = iconSize,
                         )
                         Spacer(Modifier.weight(1f))
-                        // Permanent 48dp speed pill: transparent fill + thin white border
+                        // Episode/file jump & queue buttons next to speed controller, matching player icon pattern
+                        val canPrev = state.hasPrevInQueue
+                        val canNext = state.hasNextInQueue
+                        RoundIconAction(
+                            icon = SmoothIcons.PrevTrack,
+                            contentDescription = "Previous episode",
+                            onClick = { if (canPrev) callbacks.onPrevInQueue() },
+                            size = iconSize,
+                            tint = if (canPrev) SmoothColors.TextMain else SmoothColors.TextMain.copy(alpha = 0.32f),
+                        )
+                        RoundIconAction(
+                            icon = SmoothIcons.NextTrack,
+                            contentDescription = "Next episode",
+                            onClick = { if (canNext) callbacks.onNextInQueue() },
+                            size = iconSize,
+                            tint = if (canNext) SmoothColors.TextMain else SmoothColors.TextMain.copy(alpha = 0.32f),
+                        )
+                        RoundIconAction(
+                            icon = SmoothIcons.Queue,
+                            contentDescription = "Episodes and queue",
+                            onClick = { callbacks.onOpenDrawerPage(DrawerPage.UP_NEXT) },
+                            size = iconSize,
+                            tint = if (state.hasQueue) SmoothColors.TextMain else SmoothColors.TextMain.copy(alpha = 0.55f),
+                        )
+                        Spacer(Modifier.width(if (compactBar) 4.dp else 8.dp))
+                        // Permanent speed pill: transparent fill + thin white border
                         Row(
                             modifier = Modifier
-                                .height(48.dp)
+                                .height(if (compactBar) 40.dp else 46.dp)
                                 .clip(CircleShape)
                                 .background(SmoothColors.SpeedPillFill)
                                 .border(1.dp, SmoothColors.SpeedPillBorder, CircleShape)
-                                .padding(horizontal = 4.dp),
+                                .padding(horizontal = if (compactBar) 2.dp else 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RoundIconAction(
                                 icon = SmoothIcons.Minus,
                                 contentDescription = "Slower",
                                 onClick = { callbacks.onSetSpeed(state.speed - 0.10) },
-                                size = 40.dp,
+                                size = if (compactBar) 32.dp else 38.dp,
                             )
                             // Item 14: Tapping speed value opens Speed page directly!
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .clickable { callbacks.onOpenDrawerPage(DrawerPage.SPEED) }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    .padding(horizontal = if (compactBar) 6.dp else 10.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = MediaFormat.formatSpeed(state.speed),
-                                    fontSize = 15.sp,
+                                    fontSize = if (compactBar) 13.sp else 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = SmoothColors.TextMain,
                                 )
@@ -517,7 +546,7 @@ fun PlayerScreen(
                                 icon = SmoothIcons.Plus,
                                 contentDescription = "Faster",
                                 onClick = { callbacks.onSetSpeed(state.speed + 0.10) },
-                                size = 40.dp,
+                                size = if (compactBar) 32.dp else 38.dp,
                             )
                         }
                     }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -103,46 +105,52 @@ enum class ThemePreset(
 
 /**
  * Single source of truth for Smooth Player visual tokens.
- * Backed by Compose state so changing [preset] or [glassStyle] updates every screen instantly.
+ * Backed by Compose state so changing [preset] (background/glass), [accentPreset]
+ * (buttons/icons/highlights), or [glassStyle] updates every screen instantly.
  */
 object SmoothColors {
     var preset: ThemePreset by mutableStateOf(ThemePreset.WHITE)
+    var accentPreset: ThemePreset by mutableStateOf(ThemePreset.WHITE)
     var glassStyle: GlassStyle by mutableStateOf(GlassStyle.FROSTED)
 
     private fun scaleAlpha(c: Color, factor: Float): Color =
-        c.copy(alpha = (c.alpha * factor).coerceIn(0.12f, 0.96f))
+        c.copy(alpha = (c.alpha * factor).coerceIn(0.10f, 0.96f))
 
-    val Accent: Color get() = preset.accent
-    val AccentDeep: Color get() = preset.accentDeep
+    // UI, icon, button, progress and highlight colors (independent accentPreset)
+    val Accent: Color get() = accentPreset.accent
+    val AccentDeep: Color get() = accentPreset.accentDeep
+    val AccentSoft: Color get() = accentPreset.accent.copy(alpha = 0.16f)
+    val AccentBright: Color get() = accentPreset.accentBright
+    val AccentGlow: Color get() = accentPreset.accent.copy(alpha = 0.28f)
+    val BarFrom: Color get() = accentPreset.barFrom
+    val BarTo: Color get() = accentPreset.barTo
+    val AccentBorder: Color get() = accentPreset.accent.copy(alpha = 0.50f)
+    val OnAccent: Color get() = accentPreset.accentInk
+    val Outline: Color get() = accentPreset.accentBright.copy(alpha = 0.18f)
+    val DrawerRowActive: Color get() = accentPreset.accent.copy(alpha = 0.16f)
+    val GlassFillStrong: Color get() = accentPreset.accent.copy(alpha = 0.22f)
+
+    // Background, ambient glow and frosted glass surface colors (theme preset)
     val Haze: Color get() = preset.haze
-    val AccentSoft: Color get() = preset.accent.copy(alpha = 0.16f)
-    val AccentBright: Color get() = preset.accentBright
-    val AccentGlow: Color get() = preset.accent.copy(alpha = 0.30f)
-    val BarFrom: Color get() = preset.barFrom
-    val BarTo: Color get() = preset.barTo
-    val GlassTop: Color get() = scaleAlpha(preset.glassTop, glassStyle.alphaScale)
-    val GlassBot: Color get() = scaleAlpha(preset.glassBot, glassStyle.alphaScale)
+    val GlassTop: Color get() = scaleAlpha(preset.glassTop, glassStyle.alphaScale * 0.92f)
+    val GlassBot: Color get() = scaleAlpha(preset.glassBot, glassStyle.alphaScale * 0.94f)
     val GlassElevatedTop: Color
         get() = scaleAlpha(
             Color(
-                red = (preset.glassTop.red * 0.85f + 0.15f).coerceIn(0f, 1f),
-                green = (preset.glassTop.green * 0.85f + 0.15f).coerceIn(0f, 1f),
-                blue = (preset.glassTop.blue * 0.85f + 0.15f).coerceIn(0f, 1f),
-                alpha = (preset.glassTop.alpha + 0.10f).coerceIn(0f, 1f),
+                red = (preset.glassTop.red * 0.86f + 0.14f).coerceIn(0f, 1f),
+                green = (preset.glassTop.green * 0.86f + 0.14f).coerceIn(0f, 1f),
+                blue = (preset.glassTop.blue * 0.86f + 0.14f).coerceIn(0f, 1f),
+                alpha = (preset.glassTop.alpha + 0.08f).coerceIn(0f, 1f),
             ),
-            glassStyle.alphaScale,
+            glassStyle.alphaScale * 0.95f,
         )
     val GlassElevatedBot: Color
-        get() = scaleAlpha(preset.glassTop, glassStyle.alphaScale)
-    val AccentBorder: Color get() = preset.accent.copy(alpha = 0.48f)
-    val OnAccent: Color get() = preset.accentInk
+        get() = scaleAlpha(preset.glassTop, glassStyle.alphaScale * 0.94f)
 
     val HomeBg: Color get() = preset.canvas
     val Card: Color get() = GlassBot
     val CardElevated: Color get() = GlassTop
-    val Outline: Color get() = preset.accentBright.copy(alpha = 0.18f)
     val DrawerBg: Color get() = GlassBot
-    val DrawerRowActive: Color get() = preset.accent.copy(alpha = 0.18f)
     val DrawerSurface: Color get() = GlassTop
     val SheetBg: Color get() = SheetBgSolid
 
@@ -173,16 +181,7 @@ object SmoothColors {
             )
         }
 
-    val RailBg: Color
-        get() = scaleAlpha(
-            Color(
-                red = preset.canvas.red * 0.65f + preset.glassBot.red * 0.35f,
-                green = preset.canvas.green * 0.65f + preset.glassBot.green * 0.35f,
-                blue = preset.canvas.blue * 0.65f + preset.glassBot.blue * 0.35f,
-                alpha = 0.78f,
-            ),
-            glassStyle.alphaScale,
-        )
+    val RailBg: Color get() = Color.Transparent
 
     val Scrim = Color(0xB8000000)
     val OverlayDim = Color(0x52000000)
@@ -195,15 +194,14 @@ object SmoothColors {
     val TextTertiary = Color(0xFF7B808A)
 
     val GlassFill: Color get() = GlassTop
-    val GlassFillStrong: Color get() = preset.accent.copy(alpha = 0.22f)
-    val GlassBorder: Color get() = Color.White.copy(alpha = (glassStyle.rimAlpha * 0.78f).coerceIn(0.08f, 0.28f))
-    val GlassSpecularTop: Color get() = Color.White.copy(alpha = glassStyle.rimAlpha)
-    val GlassSpecularBot: Color get() = Color.White.copy(alpha = (glassStyle.rimAlpha * 0.22f).coerceIn(0.02f, 0.08f))
+    val GlassBorder: Color get() = Color.White.copy(alpha = (glassStyle.rimAlpha * 0.72f).coerceIn(0.07f, 0.24f))
+    val GlassSpecularTop: Color get() = Color.White.copy(alpha = (glassStyle.rimAlpha * 0.90f).coerceIn(0.08f, 0.24f))
+    val GlassSpecularBot: Color get() = Color.White.copy(alpha = (glassStyle.rimAlpha * 0.18f).coerceIn(0.02f, 0.07f))
     val Divider: Color get() = Color.White.copy(alpha = 0.09f)
     val TrackBg = Color(0x3DFFFFFF)
     val TrackBuffered = Color(0x7AFFFFFF)
     val SpeedPillBorder: Color get() = Color.White.copy(alpha = 0.28f)
-    val SpeedPillFill: Color get() = preset.glassTop.copy(alpha = 0.58f)
+    val SpeedPillFill: Color get() = preset.glassTop.copy(alpha = 0.56f)
     val Danger = Color(0xFFEF4444)
     val NavPillBg: Color get() = SheetBgSolid.copy(alpha = 0.90f)
     val BadgeBg: Color get() = preset.canvas.copy(alpha = 0.78f)
@@ -292,8 +290,10 @@ object SmoothDimens {
 }
 
 /**
- * Multi-layered frosted ambient canvas: theme-tinted base + 4 soft radial glows
- * so translucent glass cards, headers, rail, and docks visibly catch light.
+ * Optimised frosted ambient canvas: deep near-black base on the left that
+ * catches a soft, dimmed ambient glow anchored on the right edge, fading
+ * seamlessly into darkness behind the left navigation rail.
+ * All gradients are cached via [drawWithCache] to avoid per-frame allocations.
  */
 @Composable
 fun AmbientBackground(
@@ -301,29 +301,71 @@ fun AmbientBackground(
     content: @Composable () -> Unit,
 ) {
     val p = SmoothColors.preset
-    Box(modifier = modifier.fillMaxSize().background(p.canvas)) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val base = maxOf(w, h)
-            fun glow(color: Color, cx: Float, cy: Float, radiusFrac: Float) {
-                val r = base * radiusFrac
-                val center = Offset(w * cx, h * cy)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(color, Color.Transparent),
-                        center = center,
-                        radius = r,
-                    ),
-                    radius = r,
-                    center = center,
-                )
-            }
-            glow(p.glow1, 0.16f, 0.08f, 0.68f)
-            glow(p.glow2, 0.90f, 0.16f, 0.54f)
-            glow(p.glow3, 0.60f, 0.88f, 0.60f)
-            glow(p.haze.copy(alpha = 0.09f), 0.35f, 0.52f, 0.52f)
-        }
+    val leftDark = Color(
+        red = p.canvas.red * 0.42f,
+        green = p.canvas.green * 0.42f,
+        blue = p.canvas.blue * 0.42f,
+        alpha = 1f,
+    )
+    Box(modifier = modifier.fillMaxSize().background(leftDark)) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val preset = SmoothColors.preset
+                    val w = size.width
+                    val h = size.height
+                    val base = maxOf(w, h)
+
+                    val g1Center = Offset(w * 0.96f, h * 0.20f)
+                    val g1Radius = base * 0.58f
+                    val g1Brush = Brush.radialGradient(
+                        colors = listOf(preset.glow1.copy(alpha = preset.glow1.alpha * 0.55f), Color.Transparent),
+                        center = g1Center,
+                        radius = g1Radius,
+                    )
+
+                    val g2Center = Offset(w * 0.90f, h * 0.78f)
+                    val g2Radius = base * 0.52f
+                    val g2Brush = Brush.radialGradient(
+                        colors = listOf(preset.glow2.copy(alpha = preset.glow2.alpha * 0.50f), Color.Transparent),
+                        center = g2Center,
+                        radius = g2Radius,
+                    )
+
+                    val g3Center = Offset(w * 0.78f, h * 0.48f)
+                    val g3Radius = base * 0.44f
+                    val g3Brush = Brush.radialGradient(
+                        colors = listOf(preset.glow3.copy(alpha = preset.glow3.alpha * 0.42f), Color.Transparent),
+                        center = g3Center,
+                        radius = g3Radius,
+                    )
+
+                    val hazeCenter = Offset(w * 0.88f, h * 0.42f)
+                    val hazeRadius = base * 0.46f
+                    val hazeBrush = Brush.radialGradient(
+                        colors = listOf(preset.haze.copy(alpha = 0.045f), Color.Transparent),
+                        center = hazeCenter,
+                        radius = hazeRadius,
+                    )
+
+                    // Seamless horizontal falloff into darkness on the left edge (under SmoothSideRail)
+                    val leftFadeBrush = Brush.horizontalGradient(
+                        0.00f to Color.Black.copy(alpha = 0.76f),
+                        0.16f to Color.Black.copy(alpha = 0.56f),
+                        0.38f to Color.Black.copy(alpha = 0.24f),
+                        0.68f to Color.Transparent,
+                    )
+
+                    onDrawBehind {
+                        drawCircle(brush = g1Brush, radius = g1Radius, center = g1Center)
+                        drawCircle(brush = g2Brush, radius = g2Radius, center = g2Center)
+                        drawCircle(brush = g3Brush, radius = g3Radius, center = g3Center)
+                        drawCircle(brush = hazeBrush, radius = hazeRadius, center = hazeCenter)
+                        drawRect(brush = leftFadeBrush)
+                    }
+                },
+        )
         content()
     }
 }
@@ -408,12 +450,16 @@ private val SmoothShapes = Shapes(
 @Composable
 fun SmoothPlayerTheme(
     preset: ThemePreset = SmoothColors.preset,
+    accentPreset: ThemePreset = preset,
     glassStyle: GlassStyle = SmoothColors.glassStyle,
     uiScalePercent: Int = 100,
     content: @Composable () -> Unit,
 ) {
     if (SmoothColors.preset != preset) {
         SmoothColors.preset = preset
+    }
+    if (SmoothColors.accentPreset != accentPreset) {
+        SmoothColors.accentPreset = accentPreset
     }
     if (SmoothColors.glassStyle != glassStyle) {
         SmoothColors.glassStyle = glassStyle

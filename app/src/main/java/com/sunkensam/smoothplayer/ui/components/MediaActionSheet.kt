@@ -465,6 +465,7 @@ fun SettingsAndAboutBottomSheet(
     onClearHistory: () -> Unit,
     onDismiss: () -> Unit,
     onThemePreset: (String) -> Unit = {},
+    onAccentPreset: (String) -> Unit = {},
     onGlassStyle: (String) -> Unit = {},
     onUiScale: (Int) -> Unit = {},
 ) {
@@ -526,7 +527,13 @@ fun SettingsAndAboutBottomSheet(
                     }
                 }
 
-                SettingsHeading("THEME PALETTE (${ThemePreset.entries.size})")
+                SettingsHeading("BACKGROUND THEME (${ThemePreset.entries.size})")
+                Text(
+                    text = "Sets only the ambient right-side glow and frosted glass tint.",
+                    fontSize = 11.sp,
+                    color = SmoothColors.TextTertiary,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -537,6 +544,39 @@ fun SettingsAndAboutBottomSheet(
                             preset = preset,
                             selected = selected,
                             onClick = { onThemePreset(preset.id) },
+                        )
+                    }
+                }
+
+                SettingsHeading("UI & ICON ACCENT (${ThemePreset.entries.size})")
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Applies independently to buttons, icons and progress.",
+                        fontSize = 11.sp,
+                        color = SmoothColors.TextTertiary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    SmoothChip(
+                        label = "Match bg",
+                        selected = settings.accentPresetId.equals(settings.themePresetId, ignoreCase = true),
+                        onClick = { onAccentPreset(settings.themePresetId) },
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ThemePreset.entries.forEach { preset ->
+                        val selected = settings.accentPresetId.equals(preset.id, ignoreCase = true)
+                        AccentSwatchChip(
+                            preset = preset,
+                            selected = selected,
+                            onClick = { onAccentPreset(preset.id) },
                         )
                     }
                 }
@@ -823,19 +863,22 @@ private fun ThemeSwatchCard(
             Canvas(Modifier.fillMaxSize()) {
                 drawRect(preset.canvas)
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(preset.glow1.copy(alpha = 0.9f), Color.Transparent)),
-                    radius = size.minDimension * 0.9f,
-                    center = Offset(size.width * 0.25f, size.height * 0.25f),
+                    brush = Brush.radialGradient(
+                        listOf(preset.glow1.copy(alpha = 0.85f), Color.Transparent),
+                        center = Offset(size.width * 0.90f, size.height * 0.25f),
+                        radius = size.minDimension * 0.95f,
+                    ),
+                    radius = size.minDimension * 0.95f,
+                    center = Offset(size.width * 0.90f, size.height * 0.25f),
                 )
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(preset.glow2.copy(alpha = 0.85f), Color.Transparent)),
-                    radius = size.minDimension * 0.85f,
-                    center = Offset(size.width * 0.85f, size.height * 0.8f),
-                )
-                drawCircle(
-                    color = preset.accent,
-                    radius = size.minDimension * 0.24f,
-                    center = Offset(size.width * 0.5f, size.height * 0.5f),
+                    brush = Brush.radialGradient(
+                        listOf(preset.glow2.copy(alpha = 0.72f), Color.Transparent),
+                        center = Offset(size.width * 0.82f, size.height * 0.80f),
+                        radius = size.minDimension * 0.80f,
+                    ),
+                    radius = size.minDimension * 0.80f,
+                    center = Offset(size.width * 0.82f, size.height * 0.80f),
                 )
             }
         }
@@ -844,7 +887,7 @@ private fun ThemeSwatchCard(
             text = preset.label,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) preset.accentBright else SmoothColors.TextMain,
+            color = if (selected) SmoothColors.TextMain else SmoothColors.TextSecondary,
             maxLines = 1,
         )
         if (selected) {
@@ -852,10 +895,61 @@ private fun ThemeSwatchCard(
             Icon(
                 SmoothIcons.Check,
                 contentDescription = "Selected",
-                tint = preset.accent,
+                tint = SmoothColors.Accent,
                 modifier = Modifier.size(13.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun AccentSwatchChip(
+    preset: ThemePreset,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = CircleShape
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                if (selected) preset.accent.copy(alpha = 0.18f) else SmoothColors.GlassTop.copy(alpha = 0.45f),
+                shape,
+            )
+            .border(
+                width = if (selected) 1.6.dp else 1.dp,
+                color = if (selected) preset.accent else Color.White.copy(alpha = 0.14f),
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(start = 7.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(16.dp)
+                .clip(CircleShape)
+                .background(preset.accent)
+                .border(1.dp, preset.accentBright.copy(alpha = 0.65f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Icon(
+                    SmoothIcons.Check,
+                    contentDescription = "Selected",
+                    tint = preset.accentInk,
+                    modifier = Modifier.size(10.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = preset.label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) preset.accentBright else SmoothColors.TextMain,
+            maxLines = 1,
+        )
     }
 }
 

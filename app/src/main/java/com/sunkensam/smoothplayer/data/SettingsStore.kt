@@ -22,6 +22,7 @@ data class AppSettings(
     val rememberScope: RememberScope = RememberScope.VIDEO,
     val lastSeenLibraryTimeSec: Long = 0L,
     val themePresetId: String = "white",
+    val accentPresetId: String = "white",
     val glassStyleId: String = "frosted",
     val uiScalePercent: Int = 100,
     val driveSyncEnabled: Boolean = false,
@@ -45,6 +46,14 @@ class SettingsStore(context: Context) {
                 .putString("theme_preset_id", "white")
                 .apply()
         }
+        val storedTheme = prefs.getString("theme_preset_id", "white") ?: "white"
+        // One-time migration (v3.4.0): seed independent UI accent from current theme once.
+        val storedAccent = if (!prefs.contains("accent_preset_id")) {
+            prefs.edit().putString("accent_preset_id", storedTheme).apply()
+            storedTheme
+        } else {
+            prefs.getString("accent_preset_id", storedTheme) ?: storedTheme
+        }
         val legacyHold = legacyPrefs.getFloat("holdSpeed", 2.0f).toDouble()
         val legacySort = legacyPrefs.getInt("lib_sort", SortMode.DATE.ordinal)
         return AppSettings(
@@ -65,7 +74,8 @@ class SettingsStore(context: Context) {
             backgroundAudio = prefs.getBoolean("background_audio", true),
             rememberScope = RememberScope.entries.getOrElse(prefs.getInt("remember_scope", RememberScope.VIDEO.ordinal)) { RememberScope.VIDEO },
             lastSeenLibraryTimeSec = prefs.getLong("last_seen_lib_sec", 0L),
-            themePresetId = prefs.getString("theme_preset_id", "white") ?: "white",
+            themePresetId = storedTheme,
+            accentPresetId = storedAccent,
             glassStyleId = prefs.getString("glass_style_id", "frosted") ?: "frosted",
             uiScalePercent = prefs.getInt("ui_scale_percent", 100).coerceIn(75, 130),
             driveSyncEnabled = prefs.getBoolean("drive_sync_enabled", false),
@@ -92,6 +102,7 @@ class SettingsStore(context: Context) {
             .putInt("remember_scope", next.rememberScope.ordinal)
             .putLong("last_seen_lib_sec", next.lastSeenLibraryTimeSec)
             .putString("theme_preset_id", next.themePresetId)
+            .putString("accent_preset_id", next.accentPresetId)
             .putString("glass_style_id", next.glassStyleId)
             .putInt("ui_scale_percent", next.uiScalePercent)
             .putBoolean("drive_sync_enabled", next.driveSyncEnabled)
@@ -114,6 +125,7 @@ class SettingsStore(context: Context) {
     fun setRememberScope(scope: RememberScope) = update { it.copy(rememberScope = scope) }
     fun markLibrarySeen(sec: Long = System.currentTimeMillis() / 1000L) = update { it.copy(lastSeenLibraryTimeSec = sec) }
     fun setThemePresetId(id: String) = update { it.copy(themePresetId = id) }
+    fun setAccentPresetId(id: String) = update { it.copy(accentPresetId = id) }
     fun setGlassStyleId(id: String) = update { it.copy(glassStyleId = id) }
     fun setUiScalePercent(pct: Int) = update { it.copy(uiScalePercent = pct.coerceIn(75, 130)) }
     fun setDriveSyncEnabled(enabled: Boolean) = update { it.copy(driveSyncEnabled = enabled) }

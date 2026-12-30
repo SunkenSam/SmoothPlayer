@@ -681,4 +681,34 @@ object SmoothIcons {
             }
         }
     }
+
+    /** Crisp outline previous-episode / track icon matching player bottom bar strokes. */
+    val PrevTrack: ImageVector by lazy {
+        icon("PrevTrack") {
+            strokePath(strokeWidth = 1.9f) {
+                moveTo(6.2f, 6.2f); lineTo(6.2f, 17.8f)
+                moveTo(17.5f, 6.5f); lineTo(9.8f, 12f); lineTo(17.5f, 17.5f); close()
+            }
+        }
+    }
+
+    /** Crisp outline next-episode / track icon matching player bottom bar strokes. */
+    val NextTrack: ImageVector by lazy {
+        icon("NextTrack") {
+            strokePath(strokeWidth = 1.9f) {
+                moveTo(17.8f, 6.2f); lineTo(17.8f, 17.8f)
+                moveTo(6.5f, 6.5f); lineTo(14.2f, 12f); lineTo(6.5f, 17.5f); close()
+            }
+        }
+    }
+
+    /** Outline circle with checkmark for watched episode badges. */
+    val CheckCircle: ImageVector by lazy {
+        icon("CheckCircle") {
+            strokePath(strokeWidth = 1.8f) {
+                moveTo(12f, 3.8f); arcTo(8.2f, 8.2f, 0f, true, true, 11.99f, 3.8f); close()
+                moveTo(8.3f, 12.2f); lineTo(10.8f, 14.7f); lineTo(15.8f, 9.5f)
+            }
+        }
+    }
 }

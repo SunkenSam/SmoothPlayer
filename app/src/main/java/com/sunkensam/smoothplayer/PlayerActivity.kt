@@ -35,6 +35,7 @@ import com.sunkensam.smoothplayer.data.RememberScope
 import com.sunkensam.smoothplayer.data.SubAssOverrideMode
 import com.sunkensam.smoothplayer.data.SubtitleMatcher
 import com.sunkensam.smoothplayer.data.drive.DriveGraph
+import com.sunkensam.smoothplayer.data.drive.TmdbImages
 import com.sunkensam.smoothplayer.player.MpvController
 import com.sunkensam.smoothplayer.player.MpvListener
 import com.sunkensam.smoothplayer.player.PlaybackAudioHelper
@@ -42,6 +43,7 @@ import com.sunkensam.smoothplayer.player.PlaybackService
 import com.sunkensam.smoothplayer.ui.player.DoubleTapFeedback
 import com.sunkensam.smoothplayer.ui.player.DrawerPage
 import com.sunkensam.smoothplayer.ui.player.PlayerDrawerActions
+import com.sunkensam.smoothplayer.ui.player.PlayerQueueEntry
 import com.sunkensam.smoothplayer.ui.player.PlayerScreen
 import com.sunkensam.smoothplayer.ui.player.PlayerScreenCallbacks
 import com.sunkensam.smoothplayer.ui.player.PlayerUiState
@@ -297,10 +299,13 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             val savedPreset = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(
                 app.settingsStore.settings.value.themePresetId,
             )
+            val savedAccent = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(
+                app.settingsStore.settings.value.accentPresetId,
+            )
             val savedGlass = com.sunkensam.smoothplayer.ui.theme.GlassStyle.fromId(
                 app.settingsStore.settings.value.glassStyleId,
             )
-            SmoothPlayerTheme(preset = savedPreset, glassStyle = savedGlass) {
+            SmoothPlayerTheme(preset = savedPreset, accentPreset = savedAccent, glassStyle = savedGlass) {
                 val state by uiState.collectAsState()
                 PlayerScreen(
                     state = state,
@@ -440,6 +445,28 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                 val siblings = if (currentFolder.isNotBlank()) {
                     app.mediaRepository.scanFolderSiblings(currentFolder, isVideo, showWa)
                 } else emptyList()
+                val folderName = currentFolder.trimEnd('/').substringAfterLast('/').ifBlank { "Folder" }
+                val localEntries = siblings.mapIndexed { idx, item ->
+                    val watched = app.watchStateStore.get(item.uriString)?.watched == true ||
+                        app.historyStore.getEntry(item.uriString)?.finished == true
+                    val durLabel = MediaFormat.formatDuration(item.durationMs).takeIf { item.durationMs > 0L }
+                    val sizeLabel = MediaFormat.formatSize(item.sizeBytes).takeIf { item.sizeBytes > 0L }
+                    val meta = listOfNotNull(
+                        if (siblings.size > 1) "#${idx + 1}" else null,
+                        durLabel,
+                        sizeLabel,
+                    ).joinToString(" · ")
+                    PlayerQueueEntry(
+                        id = item.uriString,
+                        isDrive = false,
+                        mediaItem = item,
+                        title = item.cleanTitle,
+                        metaLine = meta,
+                        durationMs = item.durationMs,
+                        watched = watched,
+                        isCurrent = item.uriString == uri.toString(),
+                    )
+                }
                 // Use cached card thumbnail instead of spawning MediaMetadataRetriever
                 // concurrently with libmpv opening the same URI (which can contend for HW codecs).
                 val thumb = resolvedItem?.let { app.thumbnailCache.getCardThumb(it) }
@@ -447,6 +474,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                     uiState.update {
                         it.copy(
                             upNextItems = siblings,
+                            queueEntries = localEntries,
+                            queueHeaderTitle = "Queue",
+                            queueHeaderSubtitle = folderName,
                             drawerThumb = thumb ?: it.drawerThumb,
                         )
                     }
@@ -565,14 +595,77 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                             resolvedDriveQueue = resolved
                             driveQueue = resolved.fileIds
                         }
-                        currentDriveGroupKey = groups.firstOrNull { g ->
+                        val matchedGroup = groups.firstOrNull { g ->
                             when (g) {
                                 is com.sunkensam.smoothplayer.data.drive.ShowTitleGroup ->
                                     g.seasons.values.flatten().any { it.primaryFileId == driveId || driveId in it.variantFileIds }
                                 is com.sunkensam.smoothplayer.data.drive.MovieLibraryGroup ->
                                     driveId in g.fileIdsInPlayOrder || driveId in g.variantFileIds
                             }
-                        }?.groupKey.orEmpty()
+                        }
+                        currentDriveGroupKey = matchedGroup?.groupKey.orEmpty()
+                        val isShowQueue = matchedGroup is com.sunkensam.smoothplayer.data.drive.ShowTitleGroup ||
+                            resolved.items.any { it.season != null && it.episode != null }
+                        val headerSub = resolved.items.firstOrNull()?.title?.takeIf { it.isNotBlank() }
+                            ?: matchedGroup?.let { titleMap[it.groupKey] ?: it.displayTitle }
+                            ?: ""
+                        val driveQueueEntries = resolved.items.map { q ->
+                            val epMeta = if (currentDriveGroupKey.isNotBlank() && q.season != null && q.episode != null) {
+                                graph.matcher.episodeMeta(currentDriveGroupKey, q.season, q.episode)
+                            } else null
+                            val fileItem = filesById[q.fileId]
+                            val dl = dlMap[q.fileId]
+                            val durationMs = fileItem?.durationMs?.takeIf { it > 0L }
+                                ?: epMeta?.runtimeMinutes?.takeIf { it > 0 }?.let { it * 60_000L }
+                                ?: 0L
+                            val epTitle = epMeta?.title?.takeIf { it.isNotBlank() }
+                                ?: q.episodeLabel.takeIf { it.isNotBlank() }
+                                ?: fileItem?.name?.let { MediaFormat.cleanTitle(it) }
+                                ?: q.title
+                            val metaParts = buildList {
+                                if (q.episodeLabel.isNotBlank() && epTitle != q.episodeLabel) {
+                                    add(q.episodeLabel)
+                                } else if (q.episode != null) {
+                                    add("Episode ${q.episode}")
+                                }
+                                if (durationMs > 0L) {
+                                    val mins = (durationMs / 60_000L).coerceAtLeast(1L)
+                                    add("$mins min")
+                                } else if (epMeta?.runtimeMinutes != null && epMeta.runtimeMinutes > 0) {
+                                    add("${epMeta.runtimeMinutes} min")
+                                }
+                            }
+                            val watched = app.watchStateStore.get("drive:${q.fileId}")?.watched == true ||
+                                app.historyStore.getEntry("drive:${q.fileId}")?.finished == true
+                            PlayerQueueEntry(
+                                id = "drive:${q.fileId}",
+                                isDrive = true,
+                                driveFileId = q.fileId,
+                                title = epTitle,
+                                metaLine = metaParts.joinToString(" · "),
+                                overview = epMeta?.overview?.trim().orEmpty(),
+                                stillUrl = TmdbImages.stillUrl(epMeta?.stillPath)
+                                    ?: dl?.backdropPath?.let { TmdbImages.backdropUrl(it) },
+                                localThumbPath = dl?.localBackdropPath,
+                                durationMs = durationMs,
+                                watched = watched,
+                                isCurrent = q.fileId == driveId,
+                                isDownloaded = q.isDownloaded,
+                            )
+                        }
+                        if (driveQueueEntries.isNotEmpty()) {
+                            withContext(Dispatchers.Main) {
+                                if (gen == loadGeneration) {
+                                    uiState.update {
+                                        it.copy(
+                                            queueEntries = driveQueueEntries,
+                                            queueHeaderTitle = if (isShowQueue) "Episodes" else "Queue",
+                                            queueHeaderSubtitle = headerSub,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         if (!hasNet && resolved.skippedOfflineCount > 0) {
                             withContext(Dispatchers.Main) {
                                 if (gen == loadGeneration) {
@@ -755,6 +848,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                 uriString = "drive:$nextId",
                 cleanTitle = MediaFormat.cleanTitle(title),
                 rawFileName = title,
+                queueEntries = it.queueEntries.map { q -> q.copy(isCurrent = q.driveFileId == nextId) },
             )
         }
         loadCurrentIfReady(forceReload = true)
@@ -776,6 +870,11 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         currentDataPath = item.dataPath
         isVideo = item.isVideo
         forceStartFromBeginning = false
+        uiState.update {
+            it.copy(
+                queueEntries = it.queueEntries.map { q -> q.copy(isCurrent = !q.isDrive && q.id == item.uriString) },
+            )
+        }
         app.appScope.launch {
             app.historyStore.recordPlayback(
                 uri = item.uriString,
@@ -1479,6 +1578,10 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             finish()
         }
 
+        override fun onPrevInQueue() = playPreviousInFolderIfAny()
+
+        override fun onNextInQueue() = playNextInFolderIfAny()
+
         override fun onDismissError() = uiState.update { it.copy(errorMessage = null) }
     }
 
@@ -1637,6 +1740,28 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         }
 
         override fun onPlayQueueItem(item: MediaItem) = switchToMediaItem(item)
+
+        override fun onPlayQueueEntry(entry: PlayerQueueEntry) {
+            if (entry.isCurrent) return
+            userTouchedThisEpisode = true
+            if (entry.isDrive && !entry.driveFileId.isNullOrBlank()) {
+                switchDriveFile(entry.driveFileId)
+            } else {
+                entry.mediaItem?.let { switchToMediaItem(it) }
+            }
+        }
+
+        override fun onToggleQueueEntryWatched(entry: PlayerQueueEntry) {
+            val nextWatched = !entry.watched
+            app.watchStateStore.markWatched(entry.id, nextWatched, entry.durationMs)
+            uiState.update { s ->
+                s.copy(
+                    queueEntries = s.queueEntries.map { q ->
+                        if (q.id == entry.id) q.copy(watched = nextWatched) else q
+                    },
+                )
+            }
+        }
 
         override fun onJumpToChapter(timeSec: Double) {
             mpv.seekExact(timeSec)
