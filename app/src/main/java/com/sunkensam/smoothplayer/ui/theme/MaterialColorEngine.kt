@@ -329,18 +329,18 @@ object MaterialColorEngine {
             val sHsl = colorToHsl(baseSurface)
             fun cont(deltaL: Float): Color = hslToColor(sHsl.h, sHsl.s, (sHsl.l + deltaL).coerceIn(0.84f, 1.0f))
 
-            val primary = if (isMono) Color(0xFF18181B) else hslToColor(primaryHue, primarySat.coerceIn(0.35f, 0.90f), (0.38f - contrastShift * 0.7f).coerceIn(0.22f, 0.44f))
-            val onPrimary = Color.White
+            val primary = if (isMono) Color(0xFF18181B) else hslToColor(primaryHue, primarySat.coerceIn(0.35f, 0.90f), (0.33f - contrastShift * 0.6f).coerceIn(0.20f, 0.38f))
+            val onPrimary = if (isMono) Color.White else readableOn(primary, Color(0xFF111114), Color.White)
             val primaryContainer = if (isMono) Color(0xFFE4E4E7) else hslToColor(primaryHue, (primarySat * 0.85f).coerceIn(0.20f, 0.80f), (0.90f - contrastShift * 0.25f).coerceIn(0.80f, 0.93f))
             val onPrimaryContainer = readableOn(primaryContainer, hslToColor(primaryHue, 0.70f, 0.12f), Color.White)
 
-            val secondary = if (isMono) Color(0xFF3F3F46) else hslToColor(secHue, secSat, (0.38f - contrastShift * 0.5f).coerceIn(0.24f, 0.44f))
-            val onSecondary = Color.White
+            val secondary = if (isMono) Color(0xFF3F3F46) else hslToColor(secHue, secSat, (0.34f - contrastShift * 0.5f).coerceIn(0.22f, 0.40f))
+            val onSecondary = if (isMono) Color.White else readableOn(secondary, Color(0xFF111114), Color.White)
             val secondaryContainer = if (isMono) Color(0xFFE4E4E7) else hslToColor(secHue, (secSat * 0.85f).coerceIn(0.16f, 0.65f), 0.89f)
             val onSecondaryContainer = readableOn(secondaryContainer, Color(0xFF16161B), Color.White)
 
-            val tertiary = if (isMono) Color(0xFF52525B) else hslToColor(tertHue, tertSat, 0.36f)
-            val onTertiary = Color.White
+            val tertiary = if (isMono) Color(0xFF52525B) else hslToColor(tertHue, tertSat, 0.33f)
+            val onTertiary = if (isMono) Color.White else readableOn(tertiary, Color(0xFF111114), Color.White)
             val tertiaryContainer = if (isMono) Color(0xFFE4E4E7) else hslToColor(tertHue, (tertSat * 0.80f).coerceIn(0.16f, 0.65f), 0.90f)
             val onTertiaryContainer = readableOn(tertiaryContainer, Color(0xFF16161B), Color.White)
 
