@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -40,9 +41,10 @@ import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 
 /**
- * Seamless left-edge navigation rail sitting directly on the dark left fade
- * of [com.sunkensam.smoothplayer.ui.theme.AmbientBackground] with no visible
- * seam or border. Scrolls safely on short landscape viewports.
+ * Adaptive navigation rail on the left edge of every main screen:
+ * - Glass: seamless 66dp transparent rail sitting directly over the dark left fade.
+ * - Material You: 80dp solid `surfaceContainer` rail with M3 pill indicator and labels.
+ * Scrolls safely on short landscape viewports.
  */
 @Composable
 fun SmoothSideRail(
@@ -58,22 +60,24 @@ fun SmoothSideRail(
     onDownloadsClick: (() -> Unit)? = null,
     searchActive: Boolean = false,
 ) {
+    val isMaterial = SmoothColors.isMaterial
+    val railWidth = if (isMaterial) 80.dp else 66.dp
     Box(
         modifier = modifier
-            .width(66.dp)
+            .width(railWidth)
             .fillMaxHeight()
-            .background(Color.Transparent),
+            .background(if (isMaterial) SmoothColors.RailBg else Color.Transparent),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .width(65.dp)
+                .width(railWidth)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isMaterial) 8.dp else 6.dp),
         ) {
             Box(
                 modifier = Modifier
@@ -83,14 +87,14 @@ fun SmoothSideRail(
             ) {
                 SmoothLogoBadge(size = 38.dp)
             }
-            Spacer(Modifier.size(10.dp))
+            Spacer(Modifier.size(8.dp))
 
-            RailTab(HomeTab.HOME, SmoothIcons.Home, selectedTab, onSelectTab)
-            RailTab(HomeTab.VIDEOS, SmoothIcons.Clapperboard, selectedTab, onSelectTab)
-            RailTab(HomeTab.AUDIO, SmoothIcons.Audio, selectedTab, onSelectTab)
-            RailTab(HomeTab.FOLDERS, SmoothIcons.Folder, selectedTab, onSelectTab)
-            RailTab(HomeTab.RECENT, SmoothIcons.History, selectedTab, onSelectTab)
-            RailTab(HomeTab.DRIVE, SmoothIcons.Cloud, selectedTab, onSelectTab)
+            RailTab(HomeTab.HOME, SmoothIcons.Home, SmoothIcons.HomeFilled, selectedTab, onSelectTab)
+            RailTab(HomeTab.VIDEOS, SmoothIcons.Clapperboard, SmoothIcons.ClapperboardFilled, selectedTab, onSelectTab)
+            RailTab(HomeTab.AUDIO, SmoothIcons.Audio, SmoothIcons.Audio, selectedTab, onSelectTab)
+            RailTab(HomeTab.FOLDERS, SmoothIcons.Folder, SmoothIcons.FolderFilled, selectedTab, onSelectTab)
+            RailTab(HomeTab.RECENT, SmoothIcons.History, SmoothIcons.History, selectedTab, onSelectTab)
+            RailTab(HomeTab.DRIVE, SmoothIcons.Cloud, SmoothIcons.CloudFilled, selectedTab, onSelectTab)
 
             Spacer(Modifier.weight(1f, fill = true))
             Spacer(Modifier.size(8.dp))
@@ -172,7 +176,7 @@ fun SmoothSideRail(
                 }
             }
             RailAction(
-                icon = SmoothIcons.Person,
+                icon = if (isMaterial) SmoothIcons.Settings else SmoothIcons.Person,
                 contentDescription = "Settings and About",
                 active = false,
                 onClick = onSettingsClick,
@@ -185,33 +189,71 @@ fun SmoothSideRail(
 private fun RailTab(
     tab: HomeTab,
     icon: ImageVector,
+    selectedIcon: ImageVector,
     selectedTab: HomeTab,
     onSelectTab: (HomeTab) -> Unit,
 ) {
+    val isMaterial = SmoothColors.isMaterial
     val selected = selectedTab == tab
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(shape)
-            .then(
-                if (selected) {
-                    Modifier
-                        .background(SmoothColors.Accent, shape)
-                        .border(1.dp, SmoothColors.AccentBright.copy(alpha = 0.6f), shape)
-                } else {
-                    Modifier.background(Color.Transparent)
-                },
+    if (isMaterial) {
+        Column(
+            modifier = Modifier
+                .width(72.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onSelectTab(tab) }
+                .padding(vertical = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(56.dp)
+                    .height(32.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) SmoothColors.AccentSoft else Color.Transparent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (selected) selectedIcon else icon,
+                    contentDescription = tab.label,
+                    tint = if (selected) SmoothColors.OnAccentSoft else SmoothColors.TextSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.size(2.dp))
+            Text(
+                text = tab.label,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) SmoothColors.TextMain else SmoothColors.TextSecondary,
+                maxLines = 1,
             )
-            .clickable { onSelectTab(tab) },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = tab.label,
-            tint = if (selected) SmoothColors.OnAccent else SmoothColors.TextSecondary,
-            modifier = Modifier.size(20.dp),
-        )
+        }
+    } else {
+        val shape = RoundedCornerShape(14.dp)
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(shape)
+                .then(
+                    if (selected) {
+                        Modifier
+                            .background(SmoothColors.Accent, shape)
+                            .border(1.dp, SmoothColors.AccentBright.copy(alpha = 0.6f), shape)
+                    } else {
+                        Modifier.background(Color.Transparent)
+                    },
+                )
+                .clickable { onSelectTab(tab) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = tab.label,
+                tint = if (selected) SmoothColors.OnAccent else SmoothColors.TextSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
@@ -222,7 +264,8 @@ private fun RailAction(
     active: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val isMaterial = SmoothColors.isMaterial
+    val shape = if (isMaterial) CircleShape else RoundedCornerShape(14.dp)
     Box(
         modifier = Modifier
             .size(44.dp)
@@ -231,7 +274,10 @@ private fun RailAction(
                 if (active) {
                     Modifier
                         .background(SmoothColors.AccentSoft, shape)
-                        .border(1.dp, SmoothColors.AccentBorder, shape)
+                        .then(
+                            if (isMaterial) Modifier
+                            else Modifier.border(1.dp, SmoothColors.AccentBorder, shape),
+                        )
                 } else {
                     Modifier.background(Color.Transparent)
                 },
@@ -242,7 +288,7 @@ private fun RailAction(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (active) SmoothColors.Accent else SmoothColors.TextSecondary,
+            tint = if (active) (if (isMaterial) SmoothColors.OnAccentSoft else SmoothColors.Accent) else SmoothColors.TextSecondary,
             modifier = Modifier.size(20.dp),
         )
     }

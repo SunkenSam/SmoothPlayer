@@ -26,6 +26,16 @@ data class AppSettings(
     val glassStyleId: String = "frosted",
     val uiScalePercent: Int = 100,
     val driveSyncEnabled: Boolean = false,
+    // Material You interface style (independent from Glass choices)
+    val uiStyleId: String = "glass",
+    val materialColorSourceId: String = "wallpaper",
+    val materialPaletteId: String = "amber",
+    val materialSeedThemeId: String = "vyse",
+    val materialCustomHex: String = "#FFA53A",
+    val materialVariantId: String = "tonal_spot",
+    val materialModeId: String = "system",
+    val materialAmoled: Boolean = false,
+    val materialContrastId: String = "standard",
 )
 
 class SettingsStore(context: Context) {
@@ -54,6 +64,7 @@ class SettingsStore(context: Context) {
         } else {
             prefs.getString("accent_preset_id", storedTheme) ?: storedTheme
         }
+        val defaultSource = if (android.os.Build.VERSION.SDK_INT >= 31) "wallpaper" else "curated"
         val legacyHold = legacyPrefs.getFloat("holdSpeed", 2.0f).toDouble()
         val legacySort = legacyPrefs.getInt("lib_sort", SortMode.DATE.ordinal)
         return AppSettings(
@@ -79,6 +90,15 @@ class SettingsStore(context: Context) {
             glassStyleId = prefs.getString("glass_style_id", "frosted") ?: "frosted",
             uiScalePercent = prefs.getInt("ui_scale_percent", 100).coerceIn(75, 130),
             driveSyncEnabled = prefs.getBoolean("drive_sync_enabled", false),
+            uiStyleId = prefs.getString("ui_style_id", "glass") ?: "glass",
+            materialColorSourceId = prefs.getString("material_color_source_id", defaultSource) ?: defaultSource,
+            materialPaletteId = prefs.getString("material_palette_id", "amber") ?: "amber",
+            materialSeedThemeId = prefs.getString("material_seed_theme_id", "vyse") ?: "vyse",
+            materialCustomHex = prefs.getString("material_custom_hex", "#FFA53A") ?: "#FFA53A",
+            materialVariantId = prefs.getString("material_variant_id", "tonal_spot") ?: "tonal_spot",
+            materialModeId = prefs.getString("material_mode_id", "system") ?: "system",
+            materialAmoled = prefs.getBoolean("material_amoled", false),
+            materialContrastId = prefs.getString("material_contrast_id", "standard") ?: "standard",
         )
     }
 
@@ -106,6 +126,15 @@ class SettingsStore(context: Context) {
             .putString("glass_style_id", next.glassStyleId)
             .putInt("ui_scale_percent", next.uiScalePercent)
             .putBoolean("drive_sync_enabled", next.driveSyncEnabled)
+            .putString("ui_style_id", next.uiStyleId)
+            .putString("material_color_source_id", next.materialColorSourceId)
+            .putString("material_palette_id", next.materialPaletteId)
+            .putString("material_seed_theme_id", next.materialSeedThemeId)
+            .putString("material_custom_hex", next.materialCustomHex)
+            .putString("material_variant_id", next.materialVariantId)
+            .putString("material_mode_id", next.materialModeId)
+            .putBoolean("material_amoled", next.materialAmoled)
+            .putString("material_contrast_id", next.materialContrastId)
             .apply()
     }
 
@@ -129,6 +158,15 @@ class SettingsStore(context: Context) {
     fun setGlassStyleId(id: String) = update { it.copy(glassStyleId = id) }
     fun setUiScalePercent(pct: Int) = update { it.copy(uiScalePercent = pct.coerceIn(75, 130)) }
     fun setDriveSyncEnabled(enabled: Boolean) = update { it.copy(driveSyncEnabled = enabled) }
+    fun setUiStyleId(id: String) = update { it.copy(uiStyleId = id) }
+    fun setMaterialColorSourceId(id: String) = update { it.copy(materialColorSourceId = id) }
+    fun setMaterialPaletteId(id: String) = update { it.copy(materialPaletteId = id) }
+    fun setMaterialSeedThemeId(id: String) = update { it.copy(materialSeedThemeId = id) }
+    fun setMaterialCustomHex(hex: String) = update { it.copy(materialCustomHex = hex) }
+    fun setMaterialVariantId(id: String) = update { it.copy(materialVariantId = id) }
+    fun setMaterialModeId(id: String) = update { it.copy(materialModeId = id) }
+    fun setMaterialAmoled(enabled: Boolean) = update { it.copy(materialAmoled = enabled) }
+    fun setMaterialContrastId(id: String) = update { it.copy(materialContrastId = id) }
 
     fun resetSubtitleStyle() = update {
         it.copy(

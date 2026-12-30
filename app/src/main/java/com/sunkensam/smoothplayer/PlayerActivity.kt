@@ -296,16 +296,30 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         }
 
         setContent {
-            val savedPreset = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(
-                app.settingsStore.settings.value.themePresetId,
-            )
-            val savedAccent = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(
-                app.settingsStore.settings.value.accentPresetId,
-            )
-            val savedGlass = com.sunkensam.smoothplayer.ui.theme.GlassStyle.fromId(
-                app.settingsStore.settings.value.glassStyleId,
-            )
-            SmoothPlayerTheme(preset = savedPreset, accentPreset = savedAccent, glassStyle = savedGlass) {
+            val s = app.settingsStore.settings.collectAsState().value
+            val savedPreset = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(s.themePresetId)
+            val savedAccent = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(s.accentPresetId)
+            val savedGlass = com.sunkensam.smoothplayer.ui.theme.GlassStyle.fromId(s.glassStyleId)
+            val uiStyle = com.sunkensam.smoothplayer.ui.theme.UiStyle.fromId(s.uiStyleId)
+            val matSource = com.sunkensam.smoothplayer.ui.theme.MaterialColorSource.fromId(s.materialColorSourceId)
+            val matVariant = com.sunkensam.smoothplayer.ui.theme.MaterialVariant.fromId(s.materialVariantId)
+            val matMode = com.sunkensam.smoothplayer.ui.theme.MaterialThemeMode.fromId(s.materialModeId)
+            val matContrast = com.sunkensam.smoothplayer.ui.theme.MaterialContrast.fromId(s.materialContrastId)
+            SmoothPlayerTheme(
+                preset = savedPreset,
+                accentPreset = savedAccent,
+                glassStyle = savedGlass,
+                uiStyle = uiStyle,
+                materialColorSource = matSource,
+                materialPaletteId = s.materialPaletteId,
+                materialSeedThemeId = s.materialSeedThemeId,
+                materialCustomHex = s.materialCustomHex,
+                materialVariant = matVariant,
+                materialMode = matMode,
+                materialAmoled = s.materialAmoled,
+                materialContrast = matContrast,
+                forceDark = true,
+            ) {
                 val state by uiState.collectAsState()
                 PlayerScreen(
                     state = state,

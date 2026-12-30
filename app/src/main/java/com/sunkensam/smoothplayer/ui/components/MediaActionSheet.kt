@@ -47,6 +47,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import android.os.Build
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,10 +67,17 @@ import com.sunkensam.smoothplayer.data.SubAssOverrideMode
 import com.sunkensam.smoothplayer.ui.drive.DriveSettingsPart
 import com.sunkensam.smoothplayer.ui.drive.DriveSettingsSection
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
+import com.sunkensam.smoothplayer.ui.theme.CuratedPalette
 import com.sunkensam.smoothplayer.ui.theme.GlassStyle
+import com.sunkensam.smoothplayer.ui.theme.MaterialColorEngine
+import com.sunkensam.smoothplayer.ui.theme.MaterialColorSource
+import com.sunkensam.smoothplayer.ui.theme.MaterialContrast
+import com.sunkensam.smoothplayer.ui.theme.MaterialThemeMode
+import com.sunkensam.smoothplayer.ui.theme.MaterialVariant
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
 import com.sunkensam.smoothplayer.ui.theme.ThemePreset
+import com.sunkensam.smoothplayer.ui.theme.UiStyle
 import com.sunkensam.smoothplayer.ui.theme.frostedGlass
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -90,10 +101,10 @@ fun SmoothSheetContainer(
             Box(
                 modifier = Modifier
                     .padding(top = 12.dp, bottom = 6.dp)
-                    .width(40.dp)
+                    .width(if (SmoothColors.isMaterial) 36.dp else 40.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.24f)),
+                    .background(SmoothColors.TextTertiary.copy(alpha = 0.45f)),
             )
         },
         shape = sheetShape,
@@ -101,11 +112,14 @@ fun SmoothSheetContainer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            SmoothColors.SheetTopSolid.copy(alpha = 0.45f),
-                            Color.Transparent,
+                .then(
+                    if (SmoothColors.isMaterial) Modifier
+                    else Modifier.background(
+                        Brush.verticalGradient(
+                            listOf(
+                                SmoothColors.SheetTopSolid.copy(alpha = 0.45f),
+                                Color.Transparent,
+                            ),
                         ),
                     ),
                 )
@@ -468,6 +482,15 @@ fun SettingsAndAboutBottomSheet(
     onAccentPreset: (String) -> Unit = {},
     onGlassStyle: (String) -> Unit = {},
     onUiScale: (Int) -> Unit = {},
+    onUiStyle: (String) -> Unit = {},
+    onMaterialColorSource: (String) -> Unit = {},
+    onMaterialPalette: (String) -> Unit = {},
+    onMaterialSeedTheme: (String) -> Unit = {},
+    onMaterialCustomHex: (String) -> Unit = {},
+    onMaterialVariant: (String) -> Unit = {},
+    onMaterialMode: (String) -> Unit = {},
+    onMaterialAmoled: (Boolean) -> Unit = {},
+    onMaterialContrast: (String) -> Unit = {},
 ) {
     var category by remember { mutableStateOf("Appearance") }
     val categories = listOf(
@@ -489,95 +512,308 @@ fun SettingsAndAboutBottomSheet(
                 }
             },
             appearance = {
-                SettingsHeading("GLASS STYLE")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    GlassStyle.entries.forEach { style ->
-                        val selected = settings.glassStyleId.equals(style.id, ignoreCase = true)
-                        Column(
+                val activeStyle = UiStyle.fromId(settings.uiStyleId)
+                SettingsHeading("INTERFACE STYLE")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .background(SmoothColors.GlassTop, CircleShape)
+                        .border(1.dp, SmoothColors.GlassBorder, CircleShape)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    UiStyle.entries.forEach { style ->
+                        val selected = activeStyle == style
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .frostedGlass(
-                                    shape = RoundedCornerShape(14.dp),
-                                    elevated = selected,
-                                    accent = selected,
-                                    borderWidth = if (selected) 1.5.dp else 1.dp,
-                                )
-                                .clickable { onGlassStyle(style.id) }
-                                .padding(horizontal = 10.dp, vertical = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                                .height(38.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) SmoothColors.Accent else Color.Transparent, CircleShape)
+                                .clickable { onUiStyle(style.id) },
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = style.label,
                                 fontSize = 13.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) SmoothColors.Accent else SmoothColors.TextMain,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = when (style) {
-                                    GlassStyle.CLEAR -> "Airy"
-                                    GlassStyle.FROSTED -> "Balanced"
-                                    GlassStyle.SOLID -> "Matte"
-                                },
-                                fontSize = 10.sp,
-                                color = SmoothColors.TextTertiary,
+                                color = if (selected) SmoothColors.OnAccent else SmoothColors.TextSecondary,
                                 maxLines = 1,
                             )
                         }
                     }
                 }
 
-                SettingsHeading("BACKGROUND THEME (${ThemePreset.entries.size})")
-                Text(
-                    text = "Sets only the ambient right-side glow and frosted glass tint.",
-                    fontSize = 11.sp,
-                    color = SmoothColors.TextTertiary,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ThemePreset.entries.forEach { preset ->
-                        val selected = settings.themePresetId.equals(preset.id, ignoreCase = true)
-                        ThemeSwatchCard(
-                            preset = preset,
-                            selected = selected,
-                            onClick = { onThemePreset(preset.id) },
-                        )
+                if (activeStyle == UiStyle.GLASS) {
+                    SettingsHeading("GLASS STYLE")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        GlassStyle.entries.forEach { style ->
+                            val selected = settings.glassStyleId.equals(style.id, ignoreCase = true)
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .frostedGlass(
+                                        shape = RoundedCornerShape(14.dp),
+                                        elevated = selected,
+                                        accent = selected,
+                                        borderWidth = if (selected) 1.5.dp else 1.dp,
+                                    )
+                                    .clickable { onGlassStyle(style.id) }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = style.label,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) SmoothColors.Accent else SmoothColors.TextMain,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = when (style) {
+                                        GlassStyle.CLEAR -> "Airy"
+                                        GlassStyle.FROSTED -> "Balanced"
+                                        GlassStyle.SOLID -> "Matte"
+                                    },
+                                    fontSize = 10.sp,
+                                    color = SmoothColors.TextTertiary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
-                }
 
-                SettingsHeading("UI & ICON ACCENT (${ThemePreset.entries.size})")
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+                    SettingsHeading("BACKGROUND THEME (${ThemePreset.entries.size})")
                     Text(
-                        text = "Applies independently to buttons, icons and progress.",
+                        text = "Sets only the ambient right-side glow and frosted glass tint.",
                         fontSize = 11.sp,
                         color = SmoothColors.TextTertiary,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.padding(bottom = 8.dp),
                     )
-                    Spacer(Modifier.width(8.dp))
-                    SmoothChip(
-                        label = "Match bg",
-                        selected = settings.accentPresetId.equals(settings.themePresetId, ignoreCase = true),
-                        onClick = { onAccentPreset(settings.themePresetId) },
-                    )
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ThemePreset.entries.forEach { preset ->
-                        val selected = settings.accentPresetId.equals(preset.id, ignoreCase = true)
-                        AccentSwatchChip(
-                            preset = preset,
-                            selected = selected,
-                            onClick = { onAccentPreset(preset.id) },
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ThemePreset.entries.forEach { preset ->
+                            val selected = settings.themePresetId.equals(preset.id, ignoreCase = true)
+                            ThemeSwatchCard(
+                                preset = preset,
+                                selected = selected,
+                                onClick = { onThemePreset(preset.id) },
+                            )
+                        }
+                    }
+
+                    SettingsHeading("UI & ICON ACCENT (${ThemePreset.entries.size})")
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Applies independently to buttons, icons and progress.",
+                            fontSize = 11.sp,
+                            color = SmoothColors.TextTertiary,
+                            modifier = Modifier.weight(1f),
                         )
+                        Spacer(Modifier.width(8.dp))
+                        SmoothChip(
+                            label = "Match bg",
+                            selected = settings.accentPresetId.equals(settings.themePresetId, ignoreCase = true),
+                            onClick = { onAccentPreset(settings.themePresetId) },
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ThemePreset.entries.forEach { preset ->
+                            val selected = settings.accentPresetId.equals(preset.id, ignoreCase = true)
+                            AccentSwatchChip(
+                                preset = preset,
+                                selected = selected,
+                                onClick = { onAccentPreset(preset.id) },
+                            )
+                        }
+                    }
+                } else {
+                    val requestedSource = MaterialColorSource.fromId(settings.materialColorSourceId)
+                    val effectiveSource = MaterialColorSource.effectiveForSdk(requestedSource, Build.VERSION.SDK_INT)
+                    val sources = MaterialColorSource.entries.filter {
+                        it != MaterialColorSource.WALLPAPER || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    }
+
+                    SettingsHeading("COLOR SOURCE")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        sources.forEach { src ->
+                            SmoothChip(
+                                label = src.label,
+                                selected = effectiveSource == src,
+                                onClick = { onMaterialColorSource(src.id) },
+                            )
+                        }
+                    }
+
+                    when (effectiveSource) {
+                        MaterialColorSource.WALLPAPER -> {
+                            Text(
+                                text = "Follows your Android 12+ wallpaper colors automatically.",
+                                fontSize = 12.sp,
+                                color = SmoothColors.TextSecondary,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                        MaterialColorSource.CURATED -> {
+                            SettingsHeading("CURATED PALETTES (${CuratedPalette.entries.size})")
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CuratedPalette.entries.forEach { pal ->
+                                    val selected = settings.materialPaletteId.equals(pal.id, ignoreCase = true)
+                                    CuratedPaletteChip(
+                                        palette = pal,
+                                        selected = selected,
+                                        onClick = { onMaterialPalette(pal.id) },
+                                    )
+                                }
+                            }
+                        }
+                        MaterialColorSource.SMOOTH_THEME -> {
+                            SettingsHeading("SEED FROM SMOOTH THEMES")
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ThemePreset.entries.forEach { preset ->
+                                    val selected = settings.materialSeedThemeId.equals(preset.id, ignoreCase = true)
+                                    AccentSwatchChip(
+                                        preset = preset,
+                                        selected = selected,
+                                        onClick = { onMaterialSeedTheme(preset.id) },
+                                    )
+                                }
+                            }
+                        }
+                        MaterialColorSource.CUSTOM -> {
+                            SettingsHeading("CUSTOM SEED COLOR")
+                            var hexInput by remember(settings.materialCustomHex) { mutableStateOf(settings.materialCustomHex) }
+                            val parsed = MaterialColorEngine.parseHexColor(hexInput)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(parsed ?: SmoothColors.Accent)
+                                        .border(1.dp, SmoothColors.GlassBorder, RoundedCornerShape(10.dp)),
+                                )
+                                BasicTextField(
+                                    value = hexInput,
+                                    onValueChange = { raw ->
+                                        hexInput = raw.take(9)
+                                        val valid = MaterialColorEngine.parseHexColor(hexInput)
+                                        if (valid != null) onMaterialCustomHex(MaterialColorEngine.formatHex(valid))
+                                    },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = SmoothColors.TextMain, fontSize = 14.sp),
+                                    cursorBrush = SolidColor(SmoothColors.Accent),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(SmoothColors.Card)
+                                        .border(
+                                            1.dp,
+                                            if (parsed != null) SmoothColors.GlassBorder else SmoothColors.Danger,
+                                            RoundedCornerShape(10.dp),
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf("#FFA53A", "#0284C7", "#15803D", "#EC4899", "#7C3AED", "#E11D48", "#22D3EE", "#64748B").forEach { hex ->
+                                    val c = MaterialColorEngine.parseHexColor(hex) ?: SmoothColors.Accent
+                                    val selected = settings.materialCustomHex.equals(hex, ignoreCase = true)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(c)
+                                            .border(if (selected) 2.5.dp else 1.dp, if (selected) SmoothColors.TextMain else SmoothColors.GlassBorder, CircleShape)
+                                            .clickable {
+                                                hexInput = hex
+                                                onMaterialCustomHex(hex)
+                                            },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (effectiveSource != MaterialColorSource.WALLPAPER) {
+                        SettingsHeading("PALETTE VARIANT")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            MaterialVariant.entries.forEach { variant ->
+                                SmoothChip(
+                                    label = variant.label,
+                                    selected = settings.materialVariantId.equals(variant.id, ignoreCase = true),
+                                    onClick = { onMaterialVariant(variant.id) },
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsHeading("MODE & DISPLAY")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        MaterialThemeMode.entries.forEach { mode ->
+                            SmoothChip(
+                                label = mode.label,
+                                selected = settings.materialModeId.equals(mode.id, ignoreCase = true),
+                                onClick = { onMaterialMode(mode.id) },
+                            )
+                        }
+                    }
+                    if (effectiveSource != MaterialColorSource.WALLPAPER) {
+                        Spacer(Modifier.height(10.dp))
+                        SettingLabelValue("Contrast", MaterialContrast.fromId(settings.materialContrastId).label)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            MaterialContrast.entries.forEach { c ->
+                                SmoothChip(
+                                    label = c.label,
+                                    selected = settings.materialContrastId.equals(c.id, ignoreCase = true),
+                                    onClick = { onMaterialContrast(c.id) },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
+                    ) {
+                        SettingsToggleRow("AMOLED true black (dark mode)", settings.materialAmoled, onMaterialAmoled)
                     }
                 }
 
@@ -847,7 +1083,7 @@ private fun ThemeSwatchCard(
             )
             .border(
                 width = if (selected) 1.6.dp else 1.dp,
-                color = if (selected) preset.accent else Color.White.copy(alpha = 0.14f),
+                color = if (selected) preset.accent else SmoothColors.GlassBorder,
                 shape = shape,
             )
             .clickable(onClick = onClick)
@@ -918,7 +1154,7 @@ private fun AccentSwatchChip(
             )
             .border(
                 width = if (selected) 1.6.dp else 1.dp,
-                color = if (selected) preset.accent else Color.White.copy(alpha = 0.14f),
+                color = if (selected) preset.accent else SmoothColors.GlassBorder,
                 shape = shape,
             )
             .clickable(onClick = onClick)
@@ -950,6 +1186,71 @@ private fun AccentSwatchChip(
             color = if (selected) preset.accentBright else SmoothColors.TextMain,
             maxLines = 1,
         )
+    }
+}
+
+@Composable
+private fun CuratedPaletteChip(
+    palette: CuratedPalette,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                if (selected) SmoothColors.AccentSoft else SmoothColors.Card,
+                shape,
+            )
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) SmoothColors.Accent else SmoothColors.GlassBorder,
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(start = 8.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 3-tone preview circle matching primary / container / surface
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .border(1.dp, SmoothColors.GlassBorder, CircleShape),
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(palette.refDarkSurface)
+                drawArc(
+                    color = palette.refDarkPrimary,
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                )
+                drawArc(
+                    color = palette.refDarkContainer,
+                    startAngle = 0f,
+                    sweepAngle = 90f,
+                    useCenter = true,
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(
+                text = palette.label,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) SmoothColors.OnAccentSoft else SmoothColors.TextMain,
+                maxLines = 1,
+            )
+            Text(
+                text = palette.subtitle,
+                fontSize = 10.sp,
+                color = SmoothColors.TextTertiary,
+                maxLines = 1,
+            )
+        }
     }
 }
 

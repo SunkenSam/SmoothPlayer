@@ -1,21 +1,28 @@
 package com.sunkensam.smoothplayer.ui.theme
 
-import androidx.compose.foundation.Canvas
+import android.app.Activity
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,7 +31,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +42,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 
 /**
  * Controls how translucent vs solid frosted glass surfaces appear app-wide.
@@ -105,37 +116,46 @@ enum class ThemePreset(
 
 /**
  * Single source of truth for Smooth Player visual tokens.
- * Backed by Compose state so changing [preset] (background/glass), [accentPreset]
- * (buttons/icons/highlights), or [glassStyle] updates every screen instantly.
+ * Backed by Compose state so changing [uiStyle], [preset], [accentPreset],
+ * [glassStyle], or [materialScheme] updates every screen instantly.
  */
 object SmoothColors {
+    var uiStyle: UiStyle by mutableStateOf(UiStyle.GLASS)
+    var isDarkMode: Boolean by mutableStateOf(true)
+    var materialScheme: ColorScheme by mutableStateOf(
+        MaterialColorEngine.generate(CuratedPalette.AMBER.seed, CuratedPalette.AMBER.variant, isDark = true, curatedRef = CuratedPalette.AMBER),
+    )
+
     var preset: ThemePreset by mutableStateOf(ThemePreset.WHITE)
     var accentPreset: ThemePreset by mutableStateOf(ThemePreset.WHITE)
     var glassStyle: GlassStyle by mutableStateOf(GlassStyle.FROSTED)
 
+    val isMaterial: Boolean get() = uiStyle == UiStyle.MATERIAL
+
     private fun scaleAlpha(c: Color, factor: Float): Color =
         c.copy(alpha = (c.alpha * factor).coerceIn(0.10f, 0.96f))
 
-    // UI, icon, button, progress and highlight colors (independent accentPreset)
-    val Accent: Color get() = accentPreset.accent
-    val AccentDeep: Color get() = accentPreset.accentDeep
-    val AccentSoft: Color get() = accentPreset.accent.copy(alpha = 0.16f)
-    val AccentBright: Color get() = accentPreset.accentBright
-    val AccentGlow: Color get() = accentPreset.accent.copy(alpha = 0.28f)
-    val BarFrom: Color get() = accentPreset.barFrom
-    val BarTo: Color get() = accentPreset.barTo
-    val AccentBorder: Color get() = accentPreset.accent.copy(alpha = 0.50f)
-    val OnAccent: Color get() = accentPreset.accentInk
-    val Outline: Color get() = accentPreset.accentBright.copy(alpha = 0.18f)
-    val DrawerRowActive: Color get() = accentPreset.accent.copy(alpha = 0.16f)
-    val GlassFillStrong: Color get() = accentPreset.accent.copy(alpha = 0.22f)
+    // UI, icon, button, progress and highlight colors
+    val Accent: Color get() = if (isMaterial) materialScheme.primary else accentPreset.accent
+    val AccentDeep: Color get() = if (isMaterial) materialScheme.primaryContainer else accentPreset.accentDeep
+    val AccentSoft: Color get() = if (isMaterial) materialScheme.secondaryContainer else accentPreset.accent.copy(alpha = 0.16f)
+    val AccentBright: Color get() = if (isMaterial) materialScheme.primary else accentPreset.accentBright
+    val AccentGlow: Color get() = if (isMaterial) materialScheme.primary.copy(alpha = 0.22f) else accentPreset.accent.copy(alpha = 0.28f)
+    val BarFrom: Color get() = if (isMaterial) materialScheme.primary else accentPreset.barFrom
+    val BarTo: Color get() = if (isMaterial) materialScheme.primary else accentPreset.barTo
+    val AccentBorder: Color get() = if (isMaterial) materialScheme.primary.copy(alpha = 0.55f) else accentPreset.accent.copy(alpha = 0.50f)
+    val OnAccent: Color get() = if (isMaterial) materialScheme.onPrimary else accentPreset.accentInk
+    val OnAccentSoft: Color get() = if (isMaterial) materialScheme.onSecondaryContainer else TextMain
+    val Outline: Color get() = if (isMaterial) materialScheme.outline else accentPreset.accentBright.copy(alpha = 0.18f)
+    val DrawerRowActive: Color get() = if (isMaterial) materialScheme.secondaryContainer else accentPreset.accent.copy(alpha = 0.16f)
+    val GlassFillStrong: Color get() = if (isMaterial) materialScheme.surfaceContainerHighest else accentPreset.accent.copy(alpha = 0.22f)
 
-    // Background, ambient glow and frosted glass surface colors (theme preset)
-    val Haze: Color get() = preset.haze
-    val GlassTop: Color get() = scaleAlpha(preset.glassTop, glassStyle.alphaScale * 0.92f)
-    val GlassBot: Color get() = scaleAlpha(preset.glassBot, glassStyle.alphaScale * 0.94f)
+    // Background, ambient glow and surface colors
+    val Haze: Color get() = if (isMaterial) Color.Transparent else preset.haze
+    val GlassTop: Color get() = if (isMaterial) materialScheme.surfaceContainer else scaleAlpha(preset.glassTop, glassStyle.alphaScale * 0.92f)
+    val GlassBot: Color get() = if (isMaterial) materialScheme.surfaceContainer else scaleAlpha(preset.glassBot, glassStyle.alphaScale * 0.94f)
     val GlassElevatedTop: Color
-        get() = scaleAlpha(
+        get() = if (isMaterial) materialScheme.surfaceContainerHigh else scaleAlpha(
             Color(
                 red = (preset.glassTop.red * 0.86f + 0.14f).coerceIn(0f, 1f),
                 green = (preset.glassTop.green * 0.86f + 0.14f).coerceIn(0f, 1f),
@@ -145,22 +165,25 @@ object SmoothColors {
             glassStyle.alphaScale * 0.95f,
         )
     val GlassElevatedBot: Color
-        get() = scaleAlpha(preset.glassTop, glassStyle.alphaScale * 0.94f)
+        get() = if (isMaterial) materialScheme.surfaceContainerHigh else scaleAlpha(preset.glassTop, glassStyle.alphaScale * 0.94f)
 
-    val HomeBg: Color get() = preset.canvas
-    val Card: Color get() = GlassBot
-    val CardElevated: Color get() = GlassTop
-    val DrawerBg: Color get() = GlassBot
-    val DrawerSurface: Color get() = GlassTop
+    val HomeBg: Color get() = if (isMaterial) materialScheme.surface else preset.canvas
+    val PanelBg: Color get() = if (isMaterial) materialScheme.surfaceContainerLow else GlassBot
+    val Card: Color get() = if (isMaterial) materialScheme.surfaceContainer else GlassBot
+    val CardElevated: Color get() = if (isMaterial) materialScheme.surfaceContainerHigh else GlassTop
+    val DrawerBg: Color get() = if (isMaterial) materialScheme.surfaceContainerHigh else GlassBot
+    val DrawerSurface: Color get() = if (isMaterial) materialScheme.surfaceContainerHigh else GlassTop
     val SheetBg: Color get() = SheetBgSolid
 
-    /** Opaque composited frosted sheet surface so content behind modals stays clean. */
+    /** Opaque composited modal/sheet surface so content behind modals stays clean. */
     val SheetBgSolid: Color
-        get() {
+        get() = if (isMaterial) {
+            materialScheme.surfaceContainerHigh
+        } else {
             val g = preset.glassBot
             val c = preset.canvas
             val a = g.alpha.coerceAtLeast(0.72f)
-            return Color(
+            Color(
                 red = g.red * a + c.red * (1f - a),
                 green = g.green * a + c.green * (1f - a),
                 blue = g.blue * a + c.blue * (1f - a),
@@ -169,11 +192,13 @@ object SmoothColors {
         }
 
     val SheetTopSolid: Color
-        get() {
+        get() = if (isMaterial) {
+            materialScheme.surfaceContainerHigh
+        } else {
             val g = preset.glassTop
             val c = preset.canvas
             val a = g.alpha.coerceAtLeast(0.58f)
-            return Color(
+            Color(
                 red = g.red * a + c.red * (1f - a),
                 green = g.green * a + c.green * (1f - a),
                 blue = g.blue * a + c.blue * (1f - a),
@@ -181,98 +206,138 @@ object SmoothColors {
             )
         }
 
-    val RailBg: Color get() = Color.Transparent
+    val RailBg: Color get() = if (isMaterial) materialScheme.surfaceContainer else Color.Transparent
 
-    val Scrim = Color(0xB8000000)
-    val OverlayDim = Color(0x52000000)
-    val GradientDark: Color get() = preset.canvas.copy(alpha = 0.93f)
-    val GradientMid: Color get() = preset.canvas.copy(alpha = 0.50f)
+    val Scrim: Color get() = if (isMaterial) materialScheme.scrim.copy(alpha = 0.56f) else Color(0xB8000000)
+    val OverlayDim: Color get() = if (isMaterial) materialScheme.scrim.copy(alpha = 0.36f) else Color(0x52000000)
+    val GradientDark: Color get() = HomeBg.copy(alpha = 0.93f)
+    val GradientMid: Color get() = HomeBg.copy(alpha = 0.50f)
     val PlayerBarDark = Color(0xC205070C)
 
-    val TextMain = Color(0xFFF5F6F8)
-    val TextSecondary = Color(0xFFB0B4BC)
-    val TextTertiary = Color(0xFF7B808A)
+    // Dynamic text colors (getters so Light mode flips cleanly!)
+    val TextMain: Color get() = if (isMaterial) materialScheme.onSurface else Color(0xFFF5F6F8)
+    val TextSecondary: Color get() = if (isMaterial) materialScheme.onSurfaceVariant else Color(0xFFB0B4BC)
+    val TextTertiary: Color get() = if (isMaterial) materialScheme.onSurfaceVariant.copy(alpha = 0.72f) else Color(0xFF7B808A)
 
     val GlassFill: Color get() = GlassTop
-    val GlassBorder: Color get() = Color.White.copy(alpha = (glassStyle.rimAlpha * 0.72f).coerceIn(0.07f, 0.24f))
-    val GlassSpecularTop: Color get() = Color.White.copy(alpha = (glassStyle.rimAlpha * 0.90f).coerceIn(0.08f, 0.24f))
-    val GlassSpecularBot: Color get() = Color.White.copy(alpha = (glassStyle.rimAlpha * 0.18f).coerceIn(0.02f, 0.07f))
-    val Divider: Color get() = Color.White.copy(alpha = 0.09f)
-    val TrackBg = Color(0x3DFFFFFF)
-    val TrackBuffered = Color(0x7AFFFFFF)
+    val GlassBorder: Color get() = if (isMaterial) materialScheme.outlineVariant else Color.White.copy(alpha = (glassStyle.rimAlpha * 0.72f).coerceIn(0.07f, 0.24f))
+    val GlassSpecularTop: Color get() = if (isMaterial) Color.Transparent else Color.White.copy(alpha = (glassStyle.rimAlpha * 0.90f).coerceIn(0.08f, 0.24f))
+    val GlassSpecularBot: Color get() = if (isMaterial) Color.Transparent else Color.White.copy(alpha = (glassStyle.rimAlpha * 0.18f).coerceIn(0.02f, 0.07f))
+    val Divider: Color get() = if (isMaterial) materialScheme.outlineVariant else Color.White.copy(alpha = 0.09f)
+    val TrackBg: Color get() = if (isMaterial) materialScheme.surfaceVariant else Color(0x3DFFFFFF)
+    val TrackBuffered: Color get() = if (isMaterial) materialScheme.onSurfaceVariant.copy(alpha = 0.42f) else Color(0x7AFFFFFF)
     val SpeedPillBorder: Color get() = Color.White.copy(alpha = 0.28f)
-    val SpeedPillFill: Color get() = preset.glassTop.copy(alpha = 0.56f)
-    val Danger = Color(0xFFEF4444)
-    val NavPillBg: Color get() = SheetBgSolid.copy(alpha = 0.90f)
-    val BadgeBg: Color get() = preset.canvas.copy(alpha = 0.78f)
+    val SpeedPillFill: Color get() = if (isMaterial) Color(0x88141418) else preset.glassTop.copy(alpha = 0.56f)
+    val Danger: Color get() = if (isMaterial) materialScheme.error else Color(0xFFEF4444)
+    val NavPillBg: Color get() = if (isMaterial) materialScheme.surfaceContainerHigh else SheetBgSolid.copy(alpha = 0.90f)
+    val BadgeBg: Color get() = if (isMaterial) Color(0xCC0C0C10) else preset.canvas.copy(alpha = 0.78f)
     val SubtitleYellow = Color(0xFFFFE156)
     val SubtitleCyan = Color(0xFF5CE1E6)
     val SubtitleGreen = Color(0xFF7AE582)
 
-    fun glassBrush(elevated: Boolean = false): Brush = Brush.verticalGradient(
-        colors = if (elevated) listOf(GlassElevatedTop, GlassElevatedBot) else listOf(GlassTop, GlassBot),
-    )
-
-    fun sheetBrush(): Brush = Brush.verticalGradient(
-        colors = listOf(SheetTopSolid, SheetBgSolid),
-    )
-
-    fun rimBrush(accent: Boolean = false): Brush = Brush.verticalGradient(
-        colors = if (accent) {
-            listOf(AccentBright.copy(alpha = 0.65f), Accent.copy(alpha = 0.28f))
+    fun glassBrush(elevated: Boolean = false): Brush =
+        if (isMaterial) {
+            SolidColor(if (elevated) materialScheme.surfaceContainerHigh else materialScheme.surfaceContainer)
         } else {
-            listOf(GlassSpecularTop, GlassSpecularBot)
-        },
-    )
+            Brush.verticalGradient(
+                colors = if (elevated) listOf(GlassElevatedTop, GlassElevatedBot) else listOf(GlassTop, GlassBot),
+            )
+        }
 
-    fun progressBrush(): Brush = Brush.horizontalGradient(
-        colors = listOf(BarFrom, BarTo),
-    )
+    fun sheetBrush(): Brush =
+        if (isMaterial) {
+            SolidColor(materialScheme.surfaceContainerHigh)
+        } else {
+            Brush.verticalGradient(colors = listOf(SheetTopSolid, SheetBgSolid))
+        }
+
+    fun rimBrush(accent: Boolean = false): Brush =
+        if (isMaterial) {
+            SolidColor(if (accent) materialScheme.primary else Color.Transparent)
+        } else {
+            Brush.verticalGradient(
+                colors = if (accent) {
+                    listOf(AccentBright.copy(alpha = 0.65f), Accent.copy(alpha = 0.28f))
+                } else {
+                    listOf(GlassSpecularTop, GlassSpecularBot)
+                },
+            )
+        }
+
+    fun progressBrush(): Brush =
+        if (isMaterial) SolidColor(materialScheme.primary)
+        else Brush.horizontalGradient(colors = listOf(BarFrom, BarTo))
 }
 
-/** Shared frosted glass surface: translucent vertical gradient + crisp specular rim. */
+/**
+ * Shared container surface:
+ * - Glass: translucent vertical gradient + crisp specular rim.
+ * - Material You: solid tonal surfaceContainer/surfaceContainerHigh with zero rim.
+ */
 fun Modifier.frostedGlass(
     shape: Shape = RoundedCornerShape(SmoothDimens.CardRadius),
     elevated: Boolean = false,
     accent: Boolean = false,
     borderColor: Color? = null,
     borderWidth: Dp = 1.dp,
-): Modifier = this
-    .clip(shape)
-    .background(SmoothColors.glassBrush(elevated), shape)
-    .then(
-        if (borderColor != null) {
-            Modifier.border(borderWidth, borderColor, shape)
-        } else {
-            Modifier.border(borderWidth, SmoothColors.rimBrush(accent), shape)
-        },
-    )
+): Modifier {
+    val isMat = SmoothColors.isMaterial
+    return this
+        .clip(shape)
+        .background(SmoothColors.glassBrush(elevated), shape)
+        .then(
+            when {
+                borderColor != null -> Modifier.border(borderWidth, borderColor, shape)
+                isMat && accent -> Modifier.border(borderWidth, SmoothColors.Accent, shape)
+                isMat -> Modifier
+                else -> Modifier.border(borderWidth, SmoothColors.rimBrush(accent), shape)
+            },
+        )
+}
 
-/** Frosted pill/chip surface with crisp top rim. */
+/** Pill/chip surface: frosted rim in Glass, solid tonal container in Material You. */
 fun Modifier.frostedPill(
     selected: Boolean = false,
     shape: Shape = CircleShape,
-): Modifier = this
-    .clip(shape)
-    .then(
-        if (selected) {
-            Modifier
-                .background(SmoothColors.Accent, shape)
-                .border(1.dp, SmoothColors.AccentBright.copy(alpha = 0.6f), shape)
-        } else {
-            Modifier
-                .background(SmoothColors.glassBrush(elevated = false), shape)
-                .border(1.dp, SmoothColors.rimBrush(accent = false), shape)
-        },
-    )
+): Modifier {
+    val isMat = SmoothColors.isMaterial
+    return this
+        .clip(shape)
+        .then(
+            if (selected) {
+                Modifier
+                    .background(SmoothColors.Accent, shape)
+                    .then(
+                        if (isMat) Modifier
+                        else Modifier.border(1.dp, SmoothColors.AccentBright.copy(alpha = 0.6f), shape),
+                    )
+            } else {
+                Modifier
+                    .background(SmoothColors.glassBrush(elevated = false), shape)
+                    .then(
+                        if (isMat) Modifier.border(1.dp, SmoothColors.Divider, shape)
+                        else Modifier.border(1.dp, SmoothColors.rimBrush(accent = false), shape),
+                    )
+            },
+        )
+}
 
-/** Opaque composited frosted modal/drawer backing with subtle top rim. */
+/** Opaque modal/drawer backing: frosted top rim in Glass, clean tonal surfaceContainerHigh in Material You. */
 fun Modifier.frostedSheet(
-    shape: Shape = RoundedCornerShape(topStart = SmoothDimens.SheetRadius, topEnd = SmoothDimens.SheetRadius),
-): Modifier = this
-    .clip(shape)
-    .background(SmoothColors.sheetBrush(), shape)
-    .border(1.dp, SmoothColors.rimBrush(accent = false), shape)
+    shape: Shape = RoundedCornerShape(
+        topStart = SmoothDimens.SheetRadius,
+        topEnd = SmoothDimens.SheetRadius,
+    ),
+): Modifier {
+    val isMat = SmoothColors.isMaterial
+    return this
+        .clip(shape)
+        .background(SmoothColors.sheetBrush(), shape)
+        .then(
+            if (isMat) Modifier
+            else Modifier.border(1.dp, SmoothColors.rimBrush(accent = false), shape),
+        )
+}
 
 object SmoothDimens {
     val SpaceXs = 4.dp
@@ -285,21 +350,28 @@ object SmoothDimens {
     val CardRadius = 16.dp
     val GlassRadius = 16.dp
     val DrawerRadius = 22.dp
-    val SheetRadius = 24.dp
+    val SheetRadius: Dp get() = if (SmoothColors.isMaterial) 28.dp else 24.dp
+    val HeroRadius: Dp get() = if (SmoothColors.isMaterial) 28.dp else 22.dp
+    val ChipRadius: Dp get() = if (SmoothColors.isMaterial) 8.dp else 999.dp
     val TouchTarget = 48.dp
 }
 
 /**
- * Optimised frosted ambient canvas: deep near-black base on the left that
- * catches a soft, dimmed ambient glow anchored on the right edge, fading
- * seamlessly into darkness behind the left navigation rail.
- * All gradients are cached via [drawWithCache] to avoid per-frame allocations.
+ * Ambient canvas:
+ * - Glass: deep near-black left base with dimmed right-edge radial glows fading seamlessly left.
+ * - Material You: clean flat `surface` color with zero glow.
  */
 @Composable
 fun AmbientBackground(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    if (SmoothColors.isMaterial) {
+        Box(modifier = modifier.fillMaxSize().background(SmoothColors.HomeBg)) {
+            content()
+        }
+        return
+    }
     val p = SmoothColors.preset
     val leftDark = Color(
         red = p.canvas.red * 0.42f,
@@ -370,7 +442,7 @@ fun AmbientBackground(
     }
 }
 
-private fun smoothColorScheme() = darkColorScheme(
+private fun smoothGlassColorScheme() = darkColorScheme(
     primary = SmoothColors.Accent,
     onPrimary = SmoothColors.OnAccent,
     secondary = SmoothColors.Accent,
@@ -382,9 +454,11 @@ private fun smoothColorScheme() = darkColorScheme(
     surfaceVariant = SmoothColors.CardElevated,
     onSurfaceVariant = SmoothColors.TextSecondary,
     outline = SmoothColors.Outline,
+    outlineVariant = SmoothColors.Divider,
     error = SmoothColors.Danger,
 )
 
+// No baked colors so Material3 LocalContentColor works in both Light and Dark modes.
 val SmoothTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -392,7 +466,6 @@ val SmoothTypography = Typography(
         fontSize = 36.sp,
         lineHeight = 42.sp,
         letterSpacing = (-0.5).sp,
-        color = SmoothColors.TextMain,
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -400,35 +473,30 @@ val SmoothTypography = Typography(
         fontSize = 23.sp,
         lineHeight = 29.sp,
         letterSpacing = (-0.2).sp,
-        color = SmoothColors.TextMain,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 20.sp,
-        color = SmoothColors.TextMain,
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        color = SmoothColors.TextMain,
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        color = SmoothColors.TextMain,
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        color = SmoothColors.TextSecondary,
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -436,7 +504,6 @@ val SmoothTypography = Typography(
         fontSize = 11.sp,
         lineHeight = 14.sp,
         letterSpacing = 0.8.sp,
-        color = SmoothColors.TextSecondary,
     ),
 )
 
@@ -444,26 +511,116 @@ private val SmoothShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(16.dp),
     large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
+/**
+ * Root theme composable supporting both **Glass** (default) and **Material You**.
+ * Set [forceDark] = true inside PlayerActivity so video playback stays dark even in Light mode.
+ */
 @Composable
 fun SmoothPlayerTheme(
     preset: ThemePreset = SmoothColors.preset,
     accentPreset: ThemePreset = preset,
     glassStyle: GlassStyle = SmoothColors.glassStyle,
     uiScalePercent: Int = 100,
+    uiStyle: UiStyle = UiStyle.GLASS,
+    materialColorSource: MaterialColorSource = MaterialColorSource.CURATED,
+    materialPaletteId: String = CuratedPalette.AMBER.id,
+    materialSeedThemeId: String = ThemePreset.VYSE.id,
+    materialCustomHex: String = "#FFA53A",
+    materialVariant: MaterialVariant = MaterialVariant.TONAL_SPOT,
+    materialMode: MaterialThemeMode = MaterialThemeMode.SYSTEM,
+    materialAmoled: Boolean = false,
+    materialContrast: MaterialContrast = MaterialContrast.STANDARD,
+    forceDark: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    if (SmoothColors.preset != preset) {
-        SmoothColors.preset = preset
+    val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
+    val effectiveDark = when {
+        forceDark -> true
+        uiStyle == UiStyle.GLASS -> true
+        materialMode == MaterialThemeMode.DARK -> true
+        materialMode == MaterialThemeMode.LIGHT -> false
+        else -> systemDark
     }
-    if (SmoothColors.accentPreset != accentPreset) {
-        SmoothColors.accentPreset = accentPreset
+
+    val effectiveSource = MaterialColorSource.effectiveForSdk(materialColorSource, Build.VERSION.SDK_INT)
+
+    val computedMaterialScheme = remember(
+        uiStyle,
+        effectiveSource,
+        materialPaletteId,
+        materialSeedThemeId,
+        materialCustomHex,
+        materialVariant,
+        effectiveDark,
+        materialAmoled,
+        materialContrast,
+    ) {
+        if (uiStyle != UiStyle.MATERIAL) {
+            SmoothColors.materialScheme
+        } else if (effectiveSource == MaterialColorSource.WALLPAPER && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val base = if (effectiveDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (effectiveDark && materialAmoled) {
+                base.copy(
+                    background = Color.Black,
+                    surface = Color.Black,
+                    surfaceContainerLowest = Color.Black,
+                    surfaceContainerLow = Color(0xFF0A0A0C),
+                    surfaceContainer = Color(0xFF111114),
+                    surfaceContainerHigh = Color(0xFF18181C),
+                    surfaceContainerHighest = Color(0xFF212126),
+                )
+            } else base
+        } else {
+            val curated = if (effectiveSource == MaterialColorSource.CURATED) {
+                CuratedPalette.fromId(materialPaletteId)
+            } else null
+            val seed = when (effectiveSource) {
+                MaterialColorSource.CURATED -> curated!!.seed
+                MaterialColorSource.SMOOTH_THEME -> ThemePreset.fromId(materialSeedThemeId).accent
+                MaterialColorSource.CUSTOM -> MaterialColorEngine.parseHexColor(materialCustomHex) ?: CuratedPalette.AMBER.seed
+                MaterialColorSource.WALLPAPER -> CuratedPalette.AMBER.seed
+            }
+            val effectiveVariant = if (curated != null && materialVariant == MaterialVariant.TONAL_SPOT) {
+                curated.variant
+            } else {
+                materialVariant
+            }
+            MaterialColorEngine.generate(
+                seed = seed,
+                variant = effectiveVariant,
+                isDark = effectiveDark,
+                amoled = materialAmoled && effectiveDark,
+                contrast = materialContrast,
+                curatedRef = curated,
+            )
+        }
     }
-    if (SmoothColors.glassStyle != glassStyle) {
-        SmoothColors.glassStyle = glassStyle
+
+    if (SmoothColors.preset != preset) SmoothColors.preset = preset
+    if (SmoothColors.accentPreset != accentPreset) SmoothColors.accentPreset = accentPreset
+    if (SmoothColors.glassStyle != glassStyle) SmoothColors.glassStyle = glassStyle
+    if (SmoothColors.uiStyle != uiStyle) SmoothColors.uiStyle = uiStyle
+    if (SmoothColors.isDarkMode != effectiveDark) SmoothColors.isDarkMode = effectiveDark
+    if (uiStyle == UiStyle.MATERIAL && SmoothColors.materialScheme != computedMaterialScheme) {
+        SmoothColors.materialScheme = computedMaterialScheme
     }
+
+    // Update status/navigation bar icon appearance so light mode turns icons dark.
+    val view = LocalView.current
+    if (!view.isInEditMode && !forceDark) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !effectiveDark
+            controller.isAppearanceLightNavigationBars = !effectiveDark
+        }
+    }
+
+    val activeScheme = if (uiStyle == UiStyle.MATERIAL) computedMaterialScheme else smoothGlassColorScheme()
     val density = LocalDensity.current
     val scale = (uiScalePercent.coerceIn(75, 130)) / 100f
     val scaledDensity = Density(
@@ -472,7 +629,7 @@ fun SmoothPlayerTheme(
     )
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
         MaterialTheme(
-            colorScheme = smoothColorScheme(),
+            colorScheme = activeScheme,
             typography = SmoothTypography,
             shapes = SmoothShapes,
             content = content,

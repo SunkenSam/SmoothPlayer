@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,7 +56,10 @@ import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 
 @Composable
 fun SmoothLogoBadge(size: Dp = 40.dp) {
-    // Media Hub icon: white speech bubble, black play, black dot.
+    // Media Hub icon: crisp speech bubble, play triangle, dot.
+    // Uses primary/onPrimary in Material You so it stays visible in Light mode too.
+    val bubbleColor = if (SmoothColors.isMaterial) SmoothColors.Accent else Color.White
+    val glyphColor = if (SmoothColors.isMaterial) SmoothColors.OnAccent else Color.Black
     Canvas(Modifier.size(size)) {
         val s = this.size.minDimension / 28f
         val bubble = Path().apply {
@@ -67,12 +72,12 @@ fun SmoothLogoBadge(size: Dp = 40.dp) {
             cubicTo(24f * s, 8.029f * s, 19.523f * s, 4f * s, 14f * s, 4f * s)
             close()
         }
-        drawPath(bubble, Color.White)
+        drawPath(bubble, bubbleColor)
         val play = Path().apply {
             moveTo(12.2f * s, 10.2f * s); lineTo(17.4f * s, 13f * s); lineTo(12.2f * s, 15.8f * s); close()
         }
-        drawPath(play, Color.Black)
-        drawCircle(Color.Black, radius = 1.4f * s, center = Offset(19.5f * s, 9.5f * s))
+        drawPath(play, glyphColor)
+        drawCircle(glyphColor, radius = 1.4f * s, center = Offset(19.5f * s, 9.5f * s))
     }
 }
 
@@ -82,6 +87,22 @@ fun SmoothToggle(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (SmoothColors.isMaterial) {
+        val scheme = SmoothColors.materialScheme
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = scheme.onPrimary,
+                checkedTrackColor = scheme.primary,
+                uncheckedThumbColor = scheme.outline,
+                uncheckedTrackColor = scheme.surfaceContainerHighest,
+                uncheckedBorderColor = scheme.outline,
+            ),
+        )
+        return
+    }
     val trackColor by animateColorAsState(
         targetValue = if (checked) SmoothColors.Accent else SmoothColors.GlassFillStrong,
         animationSpec = tween(180),
@@ -231,6 +252,43 @@ fun SmoothChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isMaterial = SmoothColors.isMaterial
+    if (isMaterial) {
+        val shape = RoundedCornerShape(8.dp)
+        val txt = if (selected) SmoothColors.OnAccentSoft else SmoothColors.TextSecondary
+        Row(
+            modifier = modifier
+                .height(36.dp)
+                .clip(shape)
+                .background(if (selected) SmoothColors.AccentSoft else Color.Transparent, shape)
+                .then(
+                    if (selected) Modifier
+                    else Modifier.border(1.dp, SmoothColors.Outline.copy(alpha = 0.7f), shape),
+                )
+                .clickable(onClick = onClick)
+                .padding(horizontal = if (selected) 10.dp else 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = SmoothIcons.Check,
+                    contentDescription = null,
+                    tint = txt,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+            }
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = txt,
+                maxLines = 1,
+            )
+        }
+        return
+    }
     val txt = if (selected) SmoothColors.OnAccent else SmoothColors.TextSecondary
     Box(
         modifier = modifier
@@ -303,26 +361,33 @@ fun BitmapOrPlaceholder(
 
 @Composable
 fun ResetActionButton(onClick: () -> Unit) {
+    val isMaterial = SmoothColors.isMaterial
     Row(
         modifier = Modifier
             .clip(CircleShape)
-            .background(SmoothColors.glassBrush(elevated = false), CircleShape)
-            .border(1.dp, SmoothColors.rimBrush(accent = false), CircleShape)
+            .background(if (isMaterial) SmoothColors.AccentSoft else Color.Transparent, CircleShape)
+            .then(
+                if (isMaterial) Modifier
+                else Modifier
+                    .background(SmoothColors.glassBrush(elevated = false), CircleShape)
+                    .border(1.dp, SmoothColors.rimBrush(accent = false), CircleShape),
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
+        val ink = if (isMaterial) SmoothColors.OnAccentSoft else SmoothColors.Accent
         Icon(
             imageVector = SmoothIcons.Reset,
             contentDescription = "Reset",
-            tint = SmoothColors.Accent,
+            tint = ink,
             modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.width(5.dp))
         Text(
             text = "Reset",
-            color = SmoothColors.Accent,
+            color = ink,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
         )

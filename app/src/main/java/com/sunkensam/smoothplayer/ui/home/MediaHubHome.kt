@@ -759,7 +759,7 @@ private fun MediaHubHero(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = if (large) 316.dp else 292.dp)
-            .frostedGlass(RoundedCornerShape(22.dp)),
+            .frostedGlass(RoundedCornerShape(com.sunkensam.smoothplayer.ui.theme.SmoothDimens.HeroRadius)),
     ) {
         // Backdrop, crop anchored right.
         if (driveId != null) {
@@ -1328,12 +1328,18 @@ private fun MediaHubPanel(
     onDetails: (MediaItem) -> Unit,
     onOpenDriveGroup: (String) -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(if (SmoothColors.isMaterial) 24.dp else 22.dp)
     var firstSection = true
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .frostedGlass(shape, elevated = false)
+            .then(
+                if (SmoothColors.isMaterial) {
+                    Modifier.clip(shape).background(SmoothColors.PanelBg, shape)
+                } else {
+                    Modifier.frostedGlass(shape, elevated = false)
+                },
+            )
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {

@@ -136,14 +136,29 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
-            val preset = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(state.settings.themePresetId)
-            val accentPreset = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(state.settings.accentPresetId)
-            val glassStyle = com.sunkensam.smoothplayer.ui.theme.GlassStyle.fromId(state.settings.glassStyleId)
+            val s = state.settings
+            val preset = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(s.themePresetId)
+            val accentPreset = com.sunkensam.smoothplayer.ui.theme.ThemePreset.fromId(s.accentPresetId)
+            val glassStyle = com.sunkensam.smoothplayer.ui.theme.GlassStyle.fromId(s.glassStyleId)
+            val uiStyle = com.sunkensam.smoothplayer.ui.theme.UiStyle.fromId(s.uiStyleId)
+            val matSource = com.sunkensam.smoothplayer.ui.theme.MaterialColorSource.fromId(s.materialColorSourceId)
+            val matVariant = com.sunkensam.smoothplayer.ui.theme.MaterialVariant.fromId(s.materialVariantId)
+            val matMode = com.sunkensam.smoothplayer.ui.theme.MaterialThemeMode.fromId(s.materialModeId)
+            val matContrast = com.sunkensam.smoothplayer.ui.theme.MaterialContrast.fromId(s.materialContrastId)
             SmoothPlayerTheme(
                 preset = preset,
                 accentPreset = accentPreset,
                 glassStyle = glassStyle,
-                uiScalePercent = state.settings.uiScalePercent,
+                uiScalePercent = s.uiScalePercent,
+                uiStyle = uiStyle,
+                materialColorSource = matSource,
+                materialPaletteId = s.materialPaletteId,
+                materialSeedThemeId = s.materialSeedThemeId,
+                materialCustomHex = s.materialCustomHex,
+                materialVariant = matVariant,
+                materialMode = matMode,
+                materialAmoled = s.materialAmoled,
+                materialContrast = matContrast,
             ) {
                 com.sunkensam.smoothplayer.ui.theme.AmbientBackground {
                 val backStack by viewModel.backStack.collectAsStateWithLifecycle()

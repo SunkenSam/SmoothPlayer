@@ -711,4 +711,56 @@ object SmoothIcons {
             }
         }
     }
+
+    // Filled rounded icons for active Material You navigation rail states.
+    val HomeFilled: ImageVector by lazy {
+        icon("HomeFilled") {
+            fillPath {
+                moveTo(12f, 3.8f); lineTo(4f, 10.5f); lineTo(4f, 19.5f)
+                curveTo(4f, 20.1f, 4.4f, 20.5f, 5f, 20.5f)
+                lineTo(10f, 20.5f); lineTo(10f, 14.5f); lineTo(14f, 14.5f); lineTo(14f, 20.5f)
+                lineTo(19f, 20.5f); curveTo(19.6f, 20.5f, 20f, 20.1f, 20f, 19.5f)
+                lineTo(20f, 10.5f); close()
+            }
+        }
+    }
+
+    val ClapperboardFilled: ImageVector by lazy {
+        icon("ClapperboardFilled") {
+            fillPath {
+                moveTo(3.5f, 10.2f); lineTo(20.5f, 10.2f); lineTo(20.5f, 19.2f)
+                curveTo(20.5f, 19.8f, 20f, 20.3f, 19.4f, 20.3f)
+                lineTo(4.6f, 20.3f); curveTo(4f, 20.3f, 3.5f, 19.8f, 3.5f, 19.2f); close()
+            }
+            strokePath(strokeWidth = 1.9f) {
+                moveTo(4f, 9.2f); lineTo(5.3f, 4.8f); lineTo(20.4f, 7.5f); lineTo(20.1f, 9.5f)
+            }
+        }
+    }
+
+    val FolderFilled: ImageVector by lazy {
+        icon("FolderFilled") {
+            fillPath {
+                moveTo(4.5f, 6.5f); lineTo(9.8f, 6.5f); lineTo(11.8f, 8.8f); lineTo(19.5f, 8.8f)
+                curveTo(20.3f, 8.8f, 21f, 9.5f, 21f, 10.3f)
+                lineTo(21f, 17.5f); curveTo(21f, 18.3f, 20.3f, 19f, 19.5f, 19f)
+                lineTo(4.5f, 19f); curveTo(3.7f, 19f, 3f, 18.3f, 3f, 17.5f)
+                lineTo(3f, 8f); curveTo(3f, 7.2f, 3.7f, 6.5f, 4.5f, 6.5f); close()
+            }
+        }
+    }
+
+    val CloudFilled: ImageVector by lazy {
+        icon("CloudFilled") {
+            fillPath {
+                moveTo(6.5f, 18.5f); lineTo(17.5f, 18.5f)
+                curveTo(19.8f, 18.5f, 21.5f, 16.8f, 21.5f, 14.5f)
+                curveTo(21.5f, 12.5f, 20f, 10.8f, 18.1f, 10.5f)
+                curveTo(17.7f, 7.5f, 15.2f, 5.2f, 12.2f, 5.2f)
+                curveTo(9f, 5.2f, 6.5f, 7.6f, 6.2f, 10.7f)
+                curveTo(4.1f, 11.1f, 2.5f, 12.8f, 2.5f, 14.8f)
+                curveTo(2.5f, 16.9f, 4.3f, 18.5f, 6.5f, 18.5f); close()
+            }
+        }
+    }
 }

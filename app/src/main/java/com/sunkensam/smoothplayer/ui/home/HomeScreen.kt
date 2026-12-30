@@ -712,6 +712,15 @@ fun HomeScreen(
             onAccentPreset = viewModel::setAccentPresetId,
             onGlassStyle = viewModel::setGlassStyleId,
             onUiScale = viewModel::setUiScalePercent,
+            onUiStyle = viewModel::setUiStyleId,
+            onMaterialColorSource = viewModel::setMaterialColorSourceId,
+            onMaterialPalette = viewModel::setMaterialPaletteId,
+            onMaterialSeedTheme = viewModel::setMaterialSeedThemeId,
+            onMaterialCustomHex = viewModel::setMaterialCustomHex,
+            onMaterialVariant = viewModel::setMaterialVariantId,
+            onMaterialMode = viewModel::setMaterialModeId,
+            onMaterialAmoled = viewModel::setMaterialAmoled,
+            onMaterialContrast = viewModel::setMaterialContrastId,
             onDismiss = { showSettingsSheet = false },
         )
     }
