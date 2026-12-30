@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,40 +54,25 @@ import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 
 @Composable
 fun SmoothLogoBadge(size: Dp = 40.dp) {
-    // White Pill logo (locked 2026-12-29): black badge, white pill play,
-    // cyan dot. Matches the adaptive launcher icon.
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(RoundedCornerShape(size * 0.28f))
-            .background(Color(0xFF050505))
-            .border(1.dp, SmoothColors.Outline, RoundedCornerShape(size * 0.28f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier
-                    .width(size * 0.62f)
-                    .height(size * 0.34f)
-                    .clip(CircleShape)
-                    .background(Color.White),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = SmoothIcons.Play,
-                    contentDescription = "Smooth Player",
-                    tint = Color(0xFF050505),
-                    modifier = Modifier.size(size * 0.24f),
-                )
-            }
-            Spacer(Modifier.height(size * 0.08f))
-            Box(
-                modifier = Modifier
-                    .size(size * 0.11f)
-                    .clip(CircleShape)
-                    .background(Color(0xFF22D3EE)),
-            )
+    // Media Hub icon: white speech bubble, black play, black dot.
+    Canvas(Modifier.size(size)) {
+        val s = this.size.minDimension / 28f
+        val bubble = Path().apply {
+            moveTo(14f * s, 4f * s)
+            cubicTo(8.477f * s, 4f * s, 4f * s, 8.029f * s, 4f * s, 13f * s)
+            cubicTo(4f * s, 15.65f * s, 5.28f * s, 18.03f * s, 7.31f * s, 19.67f * s)
+            lineTo(6.5f * s, 24f * s); lineTo(11.05f * s, 21.72f * s)
+            cubicTo(11.99f * s, 21.9f * s, 12.98f * s, 22f * s, 14f * s, 22f * s)
+            cubicTo(19.523f * s, 22f * s, 24f * s, 17.971f * s, 24f * s, 13f * s)
+            cubicTo(24f * s, 8.029f * s, 19.523f * s, 4f * s, 14f * s, 4f * s)
+            close()
         }
+        drawPath(bubble, Color.White)
+        val play = Path().apply {
+            moveTo(12.2f * s, 10.2f * s); lineTo(17.4f * s, 13f * s); lineTo(12.2f * s, 15.8f * s); close()
+        }
+        drawPath(play, Color.Black)
+        drawCircle(Color.Black, radius = 1.4f * s, center = Offset(19.5f * s, 9.5f * s))
     }
 }
 
