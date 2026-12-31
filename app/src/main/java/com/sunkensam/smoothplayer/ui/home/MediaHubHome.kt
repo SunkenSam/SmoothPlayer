@@ -1502,7 +1502,7 @@ private fun MediaHubPanel(
                         .fillMaxWidth()
                         .height(6.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.10f)),
+                        .background(SmoothColors.TrackBg),
                 ) {
                     if (totalBytes > 0L) {
                         Row(Modifier.fillMaxSize()) {
@@ -1621,8 +1621,8 @@ private fun MediaHubPanel(
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.35f))
-                            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+                            .background(SmoothColors.TrackBg)
+                            .border(1.dp, SmoothColors.GlassBorder, CircleShape)
                             .padding(3.dp),
                     ) {
                         listOf(false to "All", true to "Unwatched").forEach { (unwatched, label) ->
@@ -1640,7 +1640,7 @@ private fun MediaHubPanel(
                                     label,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (active) SmoothColors.OnAccent else Zinc400,
+                                    color = if (active) SmoothColors.OnAccent else SmoothColors.TextSecondary,
                                 )
                             }
                         }

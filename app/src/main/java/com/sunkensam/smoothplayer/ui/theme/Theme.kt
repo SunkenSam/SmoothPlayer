@@ -47,10 +47,17 @@ import androidx.core.view.WindowCompat
 /**
  * Controls how translucent vs solid frosted glass surfaces appear app-wide.
  */
-enum class GlassStyle(val id: String, val label: String, val subtitle: String, val alphaScale: Float, val rimAlpha: Float) {
-    CLEAR("clear", "Clear", "Airy translucent glass", 0.72f, 0.24f),
-    FROSTED("frosted", "Frosted", "Balanced smoked glass", 1.0f, 0.18f),
-    SOLID("solid", "Solid", "High-contrast matte", 1.38f, 0.12f);
+enum class GlassStyle(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val alphaScale: Float,
+    val frostWashAlpha: Float,
+    val edgeAlpha: Float,
+) {
+    CLEAR("clear", "Clear", "Airy smoked translucency", 0.56f, 0.035f, 0.055f),
+    FROSTED("frosted", "Frosted", "Matte diffused frost", 0.88f, 0.095f, 0.065f),
+    SOLID("solid", "Solid", "High-contrast matte", 1.48f, 0.0f, 0.045f);
 
     companion object {
         fun fromId(id: String?): GlassStyle =
@@ -220,9 +227,8 @@ object SmoothColors {
     val TextTertiary: Color get() = if (isMaterial) materialScheme.onSurfaceVariant.copy(alpha = 0.72f) else Color(0xFF7B808A)
 
     val GlassFill: Color get() = GlassTop
-    val GlassBorder: Color get() = if (isMaterial) materialScheme.outlineVariant else Color.White.copy(alpha = (glassStyle.rimAlpha * 0.72f).coerceIn(0.07f, 0.24f))
-    val GlassSpecularTop: Color get() = if (isMaterial) Color.Transparent else Color.White.copy(alpha = (glassStyle.rimAlpha * 0.90f).coerceIn(0.08f, 0.24f))
-    val GlassSpecularBot: Color get() = if (isMaterial) Color.Transparent else Color.White.copy(alpha = (glassStyle.rimAlpha * 0.18f).coerceIn(0.02f, 0.07f))
+    val GlassBorder: Color get() = if (isMaterial) materialScheme.outlineVariant else Color.White.copy(alpha = glassStyle.edgeAlpha)
+    val FrostWash: Color get() = if (isMaterial) Color.Transparent else preset.accentBright.copy(alpha = glassStyle.frostWashAlpha)
     val Divider: Color get() = if (isMaterial) materialScheme.outlineVariant else Color.White.copy(alpha = 0.09f)
     val TrackBg: Color get() = if (isMaterial) materialScheme.surfaceVariant else Color(0x3DFFFFFF)
     val TrackBuffered: Color get() = if (isMaterial) materialScheme.onSurfaceVariant.copy(alpha = 0.42f) else Color(0x7AFFFFFF)
@@ -255,12 +261,9 @@ object SmoothColors {
         if (isMaterial) {
             SolidColor(if (accent) materialScheme.primary else Color.Transparent)
         } else {
-            Brush.verticalGradient(
-                colors = if (accent) {
-                    listOf(AccentBright.copy(alpha = 0.65f), Accent.copy(alpha = 0.28f))
-                } else {
-                    listOf(GlassSpecularTop, GlassSpecularBot)
-                },
+            SolidColor(
+                if (accent) Accent.copy(alpha = 0.45f)
+                else GlassBorder,
             )
         }
 
@@ -271,8 +274,8 @@ object SmoothColors {
 
 /**
  * Shared container surface:
- * - Glass: translucent vertical gradient + crisp specular rim.
- * - Material You: solid tonal surfaceContainer/surfaceContainerHigh with zero rim.
+ * - Glass: translucent smoked tint + soft matte interior frost diffusion + calm uniform edge (no reflected specular rim).
+ * - Material You: solid tonal surfaceContainer/surfaceContainerHigh with zero frost.
  */
 fun Modifier.frostedGlass(
     shape: Shape = RoundedCornerShape(SmoothDimens.CardRadius),
@@ -282,9 +285,28 @@ fun Modifier.frostedGlass(
     borderWidth: Dp = 1.dp,
 ): Modifier {
     val isMat = SmoothColors.isMaterial
+    val frostWash = SmoothColors.FrostWash
     return this
         .clip(shape)
         .background(SmoothColors.glassBrush(elevated), shape)
+        .then(
+            if (!isMat && frostWash.alpha > 0.005f) {
+                Modifier.drawWithCache {
+                    val washBrush = Brush.radialGradient(
+                        colors = listOf(
+                            frostWash,
+                            frostWash.copy(alpha = frostWash.alpha * 0.45f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.35f, size.height * 0.28f),
+                        radius = maxOf(size.width, size.height) * 0.95f,
+                    )
+                    onDrawBehind { drawRect(washBrush) }
+                }
+            } else {
+                Modifier
+            },
+        )
         .then(
             when {
                 borderColor != null -> Modifier.border(borderWidth, borderColor, shape)
@@ -292,50 +314,6 @@ fun Modifier.frostedGlass(
                 isMat -> Modifier
                 else -> Modifier.border(borderWidth, SmoothColors.rimBrush(accent), shape)
             },
-        )
-}
-
-/** Pill/chip surface: frosted rim in Glass, solid tonal container in Material You. */
-fun Modifier.frostedPill(
-    selected: Boolean = false,
-    shape: Shape = CircleShape,
-): Modifier {
-    val isMat = SmoothColors.isMaterial
-    return this
-        .clip(shape)
-        .then(
-            if (selected) {
-                Modifier
-                    .background(SmoothColors.Accent, shape)
-                    .then(
-                        if (isMat) Modifier
-                        else Modifier.border(1.dp, SmoothColors.AccentBright.copy(alpha = 0.6f), shape),
-                    )
-            } else {
-                Modifier
-                    .background(SmoothColors.glassBrush(elevated = false), shape)
-                    .then(
-                        if (isMat) Modifier.border(1.dp, SmoothColors.Divider, shape)
-                        else Modifier.border(1.dp, SmoothColors.rimBrush(accent = false), shape),
-                    )
-            },
-        )
-}
-
-/** Opaque modal/drawer backing: frosted top rim in Glass, clean tonal surfaceContainerHigh in Material You. */
-fun Modifier.frostedSheet(
-    shape: Shape = RoundedCornerShape(
-        topStart = SmoothDimens.SheetRadius,
-        topEnd = SmoothDimens.SheetRadius,
-    ),
-): Modifier {
-    val isMat = SmoothColors.isMaterial
-    return this
-        .clip(shape)
-        .background(SmoothColors.sheetBrush(), shape)
-        .then(
-            if (isMat) Modifier
-            else Modifier.border(1.dp, SmoothColors.rimBrush(accent = false), shape),
         )
 }
 
@@ -389,44 +367,43 @@ fun AmbientBackground(
                     val h = size.height
                     val base = maxOf(w, h)
 
-                    val g1Center = Offset(w * 0.96f, h * 0.20f)
-                    val g1Radius = base * 0.58f
+                    val g1Center = Offset(w * 0.28f, h * 0.14f)
+                    val g1Radius = base * 0.68f
                     val g1Brush = Brush.radialGradient(
-                        colors = listOf(preset.glow1.copy(alpha = preset.glow1.alpha * 0.55f), Color.Transparent),
+                        colors = listOf(preset.glow1.copy(alpha = (preset.glow1.alpha * 0.95f).coerceAtMost(0.36f)), Color.Transparent),
                         center = g1Center,
                         radius = g1Radius,
                     )
 
-                    val g2Center = Offset(w * 0.90f, h * 0.78f)
-                    val g2Radius = base * 0.52f
+                    val g2Center = Offset(w * 0.86f, h * 0.24f)
+                    val g2Radius = base * 0.58f
                     val g2Brush = Brush.radialGradient(
-                        colors = listOf(preset.glow2.copy(alpha = preset.glow2.alpha * 0.50f), Color.Transparent),
+                        colors = listOf(preset.glow2.copy(alpha = (preset.glow2.alpha * 0.90f).coerceAtMost(0.28f)), Color.Transparent),
                         center = g2Center,
                         radius = g2Radius,
                     )
 
-                    val g3Center = Offset(w * 0.78f, h * 0.48f)
-                    val g3Radius = base * 0.44f
+                    val g3Center = Offset(w * 0.64f, h * 0.82f)
+                    val g3Radius = base * 0.56f
                     val g3Brush = Brush.radialGradient(
-                        colors = listOf(preset.glow3.copy(alpha = preset.glow3.alpha * 0.42f), Color.Transparent),
+                        colors = listOf(preset.glow3.copy(alpha = (preset.glow3.alpha * 0.85f).coerceAtMost(0.24f)), Color.Transparent),
                         center = g3Center,
                         radius = g3Radius,
                     )
 
-                    val hazeCenter = Offset(w * 0.88f, h * 0.42f)
-                    val hazeRadius = base * 0.46f
+                    val hazeCenter = Offset(w * 0.52f, h * 0.46f)
+                    val hazeRadius = base * 0.54f
                     val hazeBrush = Brush.radialGradient(
-                        colors = listOf(preset.haze.copy(alpha = 0.045f), Color.Transparent),
+                        colors = listOf(preset.haze.copy(alpha = 0.085f), Color.Transparent),
                         center = hazeCenter,
                         radius = hazeRadius,
                     )
 
-                    // Seamless horizontal falloff into darkness on the left edge (under SmoothSideRail)
+                    // Gentle left-edge darkening strictly behind SmoothSideRail
                     val leftFadeBrush = Brush.horizontalGradient(
-                        0.00f to Color.Black.copy(alpha = 0.76f),
-                        0.16f to Color.Black.copy(alpha = 0.56f),
-                        0.38f to Color.Black.copy(alpha = 0.24f),
-                        0.68f to Color.Transparent,
+                        0.00f to Color.Black.copy(alpha = 0.65f),
+                        0.10f to Color.Black.copy(alpha = 0.32f),
+                        0.22f to Color.Transparent,
                     )
 
                     onDrawBehind {
