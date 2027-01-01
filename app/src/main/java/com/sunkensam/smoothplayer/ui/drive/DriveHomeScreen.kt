@@ -635,7 +635,12 @@ fun DriveHomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(46.dp)
-                            .frostedGlass(CircleShape, elevated = true)
+                            .frostedGlass(
+                            shape = CircleShape,
+                            elevated = true,
+                            borderColor = if (SmoothColors.isMaterial) null else Color.White.copy(alpha = 0.16f),
+                            borderWidth = 0.6.dp,
+                        )
                             .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

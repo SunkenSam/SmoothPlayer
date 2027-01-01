@@ -34,11 +34,64 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="smoothplayer" android:host="auth" />
             </intent-filter>
+        </activity>
+
+        <!-- Dynamic launcher icons (Prism default, Ribbon, Chevron, G-Play) -->
+        <activity-alias
+            android:name=".LauncherPrism"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherRibbon"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_ribbon"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_ribbon"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherChevron"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_chevron"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_chevron"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherGPlay"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gplay"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_gplay"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".PlayerActivity"

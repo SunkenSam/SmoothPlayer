@@ -152,6 +152,7 @@ class MainActivity : ComponentActivity() {
                 glassStyle = glassStyle,
                 glassBlurDp = s.glassBlurDp,
                 glassTintPercent = s.glassTintPercent,
+                appIconId = s.appIconId,
                 uiScalePercent = s.uiScalePercent,
                 uiStyle = uiStyle,
                 materialColorSource = matSource,

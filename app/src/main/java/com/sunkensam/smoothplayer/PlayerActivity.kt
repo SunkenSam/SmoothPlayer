@@ -321,6 +321,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                 glassStyle = savedGlass,
                 glassBlurDp = s.glassBlurDp,
                 glassTintPercent = s.glassTintPercent,
+                appIconId = s.appIconId,
                 uiStyle = uiStyle,
                 materialColorSource = matSource,
                 materialPaletteId = s.materialPaletteId,

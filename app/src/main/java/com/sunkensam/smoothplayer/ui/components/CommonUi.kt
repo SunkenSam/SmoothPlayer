@@ -58,108 +58,182 @@ import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 
 @Composable
-fun SmoothLogoBadge(size: Dp = 40.dp) {
-    // Glide Liquid Glass Prism brand mark (iridescent rounded prism + sweeping wave).
+fun SmoothLogoBadge(size: Dp = 40.dp, iconId: String = SmoothColors.appIconId) {
+    // Glide vector brand mark supporting all 4 selectable icons: prism, ribbon, chevron, gplay.
     val isLightMaterial = SmoothColors.isMaterial && !SmoothColors.isDarkMode
     Canvas(Modifier.size(size)) {
         val s = this.size.minDimension / 256f
         val r = 56f * s
-        // Rounded dark glass badge backdrop
-        drawRoundRect(
-            brush = Brush.radialGradient(
-                colors = if (isLightMaterial) {
-                    listOf(Color(0xFF283142), Color(0xFF131926))
-                } else {
-                    listOf(Color(0xFF1F2738), Color(0xFF0D121A))
-                },
-                center = Offset(128f * s, 118f * s),
-                radius = 165f * s,
-            ),
-            cornerRadius = CornerRadius(r, r),
-        )
-        // 3D back-bevel prism shadow
-        val bevel = Path().apply {
-            moveTo(126f * s, 54f * s)
-            cubicTo(135f * s, 40f * s, 152f * s, 40f * s, 160f * s, 54f * s)
-            lineTo(208f * s, 144f * s)
-            cubicTo(216f * s, 158f * s, 206f * s, 178f * s, 190f * s, 180f * s)
-            lineTo(84f * s, 192f * s)
-            cubicTo(68f * s, 194f * s, 56f * s, 178f * s, 64f * s, 162f * s)
-            close()
+        when (iconId.lowercase()) {
+            "ribbon" -> {
+                drawRoundRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFF1A1718), Color(0xFF09090B)),
+                        center = Offset(128f * s, 128f * s),
+                        radius = 168f * s,
+                    ),
+                    cornerRadius = CornerRadius(r, r),
+                )
+                val leftBack = Path().apply {
+                    moveTo(64f * s, 78f * s)
+                    cubicTo(64f * s, 52f * s, 88f * s, 42f * s, 112f * s, 56f * s)
+                    lineTo(112f * s, 72f * s)
+                    cubicTo(92f * s, 64f * s, 82f * s, 72f * s, 82f * s, 88f * s)
+                    lineTo(82f * s, 168f * s)
+                    cubicTo(82f * s, 184f * s, 92f * s, 192f * s, 112f * s, 184f * s)
+                    lineTo(112f * s, 200f * s)
+                    cubicTo(88f * s, 214f * s, 64f * s, 204f * s, 64f * s, 178f * s)
+                    close()
+                }
+                drawPath(leftBack, Brush.verticalGradient(listOf(Color(0xB8E89A8B), Color(0x73B86B60), Color(0xC7F29A86))))
+                val bottomFold = Path().apply {
+                    moveTo(66f * s, 176f * s)
+                    cubicTo(66f * s, 204f * s, 94f * s, 214f * s, 122f * s, 198f * s)
+                    lineTo(194f * s, 156f * s)
+                    cubicTo(214f * s, 144f * s, 214f * s, 114f * s, 194f * s, 102f * s)
+                    lineTo(176f * s, 112f * s)
+                    cubicTo(192f * s, 122f * s, 192f * s, 138f * s, 174f * s, 148f * s)
+                    lineTo(112f * s, 184f * s)
+                    cubicTo(92f * s, 196f * s, 78f * s, 188f * s, 78f * s, 172f * s)
+                    close()
+                }
+                drawPath(bottomFold, Brush.linearGradient(listOf(Color(0xFFF59A86), Color(0xB8E58574), Color(0xFFFFE1B8)), Offset(66f * s, 204f * s), Offset(208f * s, 104f * s)))
+                val topFold = Path().apply {
+                    moveTo(66f * s, 80f * s)
+                    cubicTo(66f * s, 52f * s, 94f * s, 42f * s, 122f * s, 58f * s)
+                    lineTo(194f * s, 100f * s)
+                    cubicTo(214f * s, 112f * s, 214f * s, 142f * s, 194f * s, 154f * s)
+                    cubicTo(178f * s, 164f * s, 162f * s, 158f * s, 146f * s, 150f * s)
+                    cubicTo(164f * s, 148f * s, 182f * s, 140f * s, 184f * s, 128f * s)
+                    cubicTo(186f * s, 118f * s, 172f * s, 108f * s, 152f * s, 96f * s)
+                    lineTo(112f * s, 72f * s)
+                    cubicTo(92f * s, 60f * s, 78f * s, 68f * s, 78f * s, 84f * s)
+                    close()
+                }
+                drawPath(topFold, Brush.linearGradient(listOf(Color(0xFFFFD2BE), Color(0xFFF39884), Color(0xFFFFC38F)), Offset(66f * s, 48f * s), Offset(208f * s, 154f * s)))
+            }
+            "chevron" -> {
+                drawRoundRect(
+                    brush = Brush.linearGradient(listOf(Color(0xFF2C313A), Color(0xFF1D2128), Color(0xFF12151A)), Offset.Zero, Offset(256f * s, 256f * s)),
+                    cornerRadius = CornerRadius(r, r),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(listOf(Color(0x6638BDF8), Color.Transparent), Offset(118f * s, 128f * s), 92f * s),
+                    radius = 92f * s,
+                    center = Offset(118f * s, 128f * s),
+                )
+                val upperBlade = Path().apply {
+                    moveTo(76f * s, 80f * s)
+                    cubicTo(73f * s, 75f * s, 78f * s, 70f * s, 84f * s, 73f * s)
+                    lineTo(148f * s, 119f * s); lineTo(142f * s, 128f * s)
+                    lineTo(98f * s, 117f * s)
+                    cubicTo(92f * s, 115f * s, 88f * s, 110f * s, 85f * s, 104f * s)
+                    close()
+                }
+                val lowerBlade = Path().apply {
+                    moveTo(76f * s, 176f * s)
+                    cubicTo(73f * s, 181f * s, 78f * s, 186f * s, 84f * s, 183f * s)
+                    lineTo(148f * s, 137f * s); lineTo(142f * s, 128f * s)
+                    lineTo(98f * s, 139f * s)
+                    cubicTo(92f * s, 141f * s, 88f * s, 146f * s, 85f * s, 152f * s)
+                    close()
+                }
+                val blueBrush = Brush.linearGradient(listOf(Color(0xEB67E8F9), Color(0xC738BDF8), Color(0xE01D4ED8)), Offset(74f * s, 72f * s), Offset(148f * s, 184f * s))
+                drawPath(upperBlade, blueBrush)
+                drawPath(lowerBlade, blueBrush)
+                val wing = Path().apply {
+                    moveTo(88f * s, 60f * s)
+                    cubicTo(84f * s, 56f * s, 78f * s, 60f * s, 81f * s, 66f * s)
+                    lineTo(142f * s, 124f * s)
+                    cubicTo(146f * s, 127f * s, 146f * s, 129f * s, 142f * s, 132f * s)
+                    lineTo(81f * s, 190f * s)
+                    cubicTo(78f * s, 196f * s, 84f * s, 200f * s, 88f * s, 196f * s)
+                    lineTo(194f * s, 136f * s)
+                    cubicTo(202f * s, 131f * s, 202f * s, 125f * s, 194f * s, 120f * s)
+                    close()
+                }
+                drawPath(wing, Brush.linearGradient(listOf(Color.White, Color(0xFFCBD5E1), Color(0xFFF1F5F9)), Offset(80f * s, 58f * s), Offset(200f * s, 196f * s)))
+            }
+            "gplay" -> {
+                drawRoundRect(color = Color(0xFF0C0908), cornerRadius = CornerRadius(r, r))
+                val gBrush = Brush.linearGradient(
+                    colors = listOf(Color(0xFFE85842), Color(0xFFF2845C), Color(0xFFFFCCA0)),
+                    start = Offset(40f * s, 40f * s),
+                    end = Offset(216f * s, 216f * s),
+                )
+                // Clean bold G ring + integrated play triangle
+                drawArc(
+                    brush = gBrush,
+                    startAngle = 36f,
+                    sweepAngle = 282f,
+                    useCenter = false,
+                    topLeft = Offset(52f * s, 52f * s),
+                    size = Size(152f * s, 152f * s),
+                    style = Stroke(width = 24f * s, cap = StrokeCap.Round),
+                )
+                val wedge = Path().apply {
+                    moveTo(116f * s, 92f * s)
+                    lineTo(186f * s, 128f * s)
+                    lineTo(116f * s, 164f * s)
+                    close()
+                }
+                drawPath(wedge, gBrush)
+            }
+            else -> {
+                // Default: Liquid Glass Prism
+                drawRoundRect(
+                    brush = Brush.radialGradient(
+                        colors = if (isLightMaterial) {
+                            listOf(Color(0xFF283142), Color(0xFF131926))
+                        } else {
+                            listOf(Color(0xFF1F2738), Color(0xFF0D121A))
+                        },
+                        center = Offset(128f * s, 118f * s),
+                        radius = 165f * s,
+                    ),
+                    cornerRadius = CornerRadius(r, r),
+                )
+                val bevel = Path().apply {
+                    moveTo(126f * s, 54f * s)
+                    cubicTo(135f * s, 40f * s, 152f * s, 40f * s, 160f * s, 54f * s)
+                    lineTo(208f * s, 144f * s)
+                    cubicTo(216f * s, 158f * s, 206f * s, 178f * s, 190f * s, 180f * s)
+                    lineTo(84f * s, 192f * s)
+                    cubicTo(68f * s, 194f * s, 56f * s, 178f * s, 64f * s, 162f * s)
+                    close()
+                }
+                drawPath(bevel, Color(0x8C475569))
+                val prism = Path().apply {
+                    moveTo(116f * s, 58f * s)
+                    cubicTo(124f * s, 44f * s, 142f * s, 44f * s, 150f * s, 58f * s)
+                    lineTo(198f * s, 146f * s)
+                    cubicTo(206f * s, 160f * s, 196f * s, 178f * s, 180f * s, 180f * s)
+                    lineTo(76f * s, 190f * s)
+                    cubicTo(60f * s, 192f * s, 50f * s, 176f * s, 58f * s, 162f * s)
+                    close()
+                }
+                drawPath(prism, Brush.linearGradient(listOf(Color(0xB8CBD5E1), Color(0x7A94A3B8), Color(0x9464748B)), Offset(52f * s, 44f * s), Offset(202f * s, 192f * s)))
+                drawPath(prism, Brush.radialGradient(listOf(Color(0xE0FDBA74), Color(0x58F472B6), Color.Transparent), Offset(98f * s, 122f * s), 104f * s))
+                drawPath(prism, Brush.radialGradient(listOf(Color(0xD1C084FC), Color.Transparent), Offset(142f * s, 134f * s), 108f * s))
+                drawPath(prism, Brush.radialGradient(listOf(Color(0xD938BDF8), Color.Transparent), Offset(174f * s, 158f * s), 96f * s))
+                val wave = Path().apply {
+                    moveTo(22f * s, 126f * s)
+                    cubicTo(62f * s, 84f * s, 102f * s, 108f * s, 140f * s, 130f * s)
+                    cubicTo(176f * s, 150f * s, 206f * s, 138f * s, 238f * s, 106f * s)
+                    lineTo(238f * s, 128f * s)
+                    cubicTo(204f * s, 160f * s, 174f * s, 172f * s, 138f * s, 152f * s)
+                    cubicTo(100f * s, 130f * s, 62f * s, 106f * s, 22f * s, 148f * s)
+                    close()
+                }
+                drawPath(wave, Brush.horizontalGradient(listOf(Color.Transparent, Color(0x70E2E8F0), Color(0x9EF8FAFC), Color(0x78BAE6FD), Color.Transparent), 22f * s, 238f * s))
+                val waveTop = Path().apply {
+                    moveTo(22f * s, 126f * s)
+                    cubicTo(62f * s, 84f * s, 102f * s, 108f * s, 140f * s, 130f * s)
+                    cubicTo(176f * s, 150f * s, 206f * s, 138f * s, 238f * s, 106f * s)
+                }
+                drawPath(waveTop, Color(0xADFFFFFF), style = Stroke(width = 3.2f * s, cap = StrokeCap.Round))
+            }
         }
-        drawPath(bevel, Color(0x8C475569))
-        // Front frosted iridescent rounded triangular prism
-        val prism = Path().apply {
-            moveTo(116f * s, 58f * s)
-            cubicTo(124f * s, 44f * s, 142f * s, 44f * s, 150f * s, 58f * s)
-            lineTo(198f * s, 146f * s)
-            cubicTo(206f * s, 160f * s, 196f * s, 178f * s, 180f * s, 180f * s)
-            lineTo(76f * s, 190f * s)
-            cubicTo(60f * s, 192f * s, 50f * s, 176f * s, 58f * s, 162f * s)
-            close()
-        }
-        drawPath(
-            prism,
-            brush = Brush.linearGradient(
-                colors = listOf(Color(0xB8CBD5E1), Color(0x7A94A3B8), Color(0x9464748B)),
-                start = Offset(52f * s, 44f * s),
-                end = Offset(202f * s, 192f * s),
-            ),
-        )
-        drawPath(
-            prism,
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xE0FDBA74), Color(0x58F472B6), Color.Transparent),
-                center = Offset(98f * s, 122f * s),
-                radius = 104f * s,
-            ),
-        )
-        drawPath(
-            prism,
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xD1C084FC), Color.Transparent),
-                center = Offset(142f * s, 134f * s),
-                radius = 108f * s,
-            ),
-        )
-        drawPath(
-            prism,
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xD938BDF8), Color.Transparent),
-                center = Offset(174f * s, 158f * s),
-                radius = 96f * s,
-            ),
-        )
-        // Sweeping frosted glass wave across front
-        val wave = Path().apply {
-            moveTo(22f * s, 126f * s)
-            cubicTo(62f * s, 84f * s, 102f * s, 108f * s, 140f * s, 130f * s)
-            cubicTo(176f * s, 150f * s, 206f * s, 138f * s, 238f * s, 106f * s)
-            lineTo(238f * s, 128f * s)
-            cubicTo(204f * s, 160f * s, 174f * s, 172f * s, 138f * s, 152f * s)
-            cubicTo(100f * s, 130f * s, 62f * s, 106f * s, 22f * s, 148f * s)
-            close()
-        }
-        drawPath(
-            wave,
-            brush = Brush.horizontalGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    Color(0x70E2E8F0),
-                    Color(0x9EF8FAFC),
-                    Color(0x78BAE6FD),
-                    Color.Transparent,
-                ),
-                startX = 22f * s,
-                endX = 238f * s,
-            ),
-        )
-        val waveTop = Path().apply {
-            moveTo(22f * s, 126f * s)
-            cubicTo(62f * s, 84f * s, 102f * s, 108f * s, 140f * s, 130f * s)
-            cubicTo(176f * s, 150f * s, 206f * s, 138f * s, 238f * s, 106f * s)
-        }
-        drawPath(waveTop, Color(0xADFFFFFF), style = Stroke(width = 3.2f * s, cap = StrokeCap.Round))
     }
 }
 

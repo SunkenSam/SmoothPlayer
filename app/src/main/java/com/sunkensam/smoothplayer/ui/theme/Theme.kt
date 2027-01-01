@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -107,36 +106,36 @@ enum class ThemePreset(
     PRISM("prism", "Prism", "Iridescent frosted glass", Color(0xFFF4A48B), Color(0xFFD97757), Color(0xFFC026D3), Color(0xFF0D0A16), Color(0xFFFBC7B5), Color(0xFF1B0F0D), Color(0x9E7C3AED), Color(0x8FE11D48), Color(0x852563EB), Color(0xFFF4A48B), Color(0xFFC084FC), Color(0x662B2242), Color(0x8A151026)),
 
     // Neutral / Glass
-    WHITE("white", "White", "Smoked glass", Color(0xFFFFFFFF), Color(0xFFD4D4D8), Color(0xFFE4E4E7), Color(0xFF07080B), Color(0xFFFFFFFF), Color(0xFF090A0E), Color(0x3CD4D4D8), Color(0x2E71717A), Color(0x28FFFFFF), Color(0xFFFFFFFF), Color(0xFFD4D4D8), Color(0x7A2B2E36), Color(0x9C12141A)),
-    GRAPHITE("graphite", "Graphite", "Silver frost & steel", Color(0xFFCBD5E1), Color(0xFF64748B), Color(0xFF94A3B8), Color(0xFF080B10), Color(0xFFF1F5F9), Color(0xFF0B1018), Color(0x4294A3B8), Color(0x32475569), Color(0x2CE2E8F0), Color(0xFFE2E8F0), Color(0xFF64748B), Color(0x7A232D3B), Color(0x9E10161F)),
+    WHITE("white", "White", "Smoked glass default", Color(0xFFFFFFFF), Color(0xFFD4D4D8), Color(0xFFE4E4E7), Color(0xFF07080B), Color(0xFFFFFFFF), Color(0xFF090A0E), Color(0x28D4D4D8), Color(0x1E71717A), Color(0x18FFFFFF), Color(0xFFFFFFFF), Color(0xFFD4D4D8), Color(0x7A2B2E36), Color(0x9C12141A)),
+    GRAPHITE("graphite", "Graphite", "Silver frost & steel", Color(0xFFCBD5E1), Color(0xFF64748B), Color(0xFF94A3B8), Color(0xFF080B10), Color(0xFFF1F5F9), Color(0xFF0B1018), Color(0x3094A3B8), Color(0x22475569), Color(0x1CE2E8F0), Color(0xFFE2E8F0), Color(0xFF64748B), Color(0x7A232D3B), Color(0x9E10161F)),
 
     // Warm
-    VYSE("vyse", "Vyse", "Amber light, violet haze", Color(0xFFFFA53A), Color(0xFFFF6A00), Color(0xFF7A5CFF), Color(0xFF0B0706), Color(0xFFFFC978), Color(0xFF1A0E02), Color(0x58FF6A00), Color(0x447A5CFF), Color(0x36FFA53A), Color(0xFFFFA53A), Color(0xFF7A5CFF), Color(0x7A362314), Color(0x9E191009)),
-    SUNSET("sunset", "Sunset", "Coral flame & dusk", Color(0xFFFF7A59), Color(0xFFE11D48), Color(0xFFC026D3), Color(0xFF0C0609), Color(0xFFFDBA74), Color(0xFF1B0905), Color(0x5AF97316), Color(0x46C026D3), Color(0x3AFB7185), Color(0xFFFF7A59), Color(0xFFC026D3), Color(0x7A381D1E), Color(0x9E190C11)),
-    CRIMSON("crimson", "Crimson", "Cinema ruby", Color(0xFFFB7185), Color(0xFFE11D48), Color(0xFFBE123C), Color(0xFF0C0508), Color(0xFFFDA4AF), Color(0xFF1C0509), Color(0x58E11D48), Color(0x36F43F5E), Color(0x30C026D3), Color(0xFFFB7185), Color(0xFFF43F5E), Color(0x7A331820), Color(0x9E170A0E)),
-    AMBER("amber", "Amber", "Warm honey gold", Color(0xFFFBBF24), Color(0xFFD97706), Color(0xFFF59E0B), Color(0xFF0B0804), Color(0xFFFDE68A), Color(0xFF1B1203), Color(0x52D97706), Color(0x38EA580C), Color(0x30FBBF24), Color(0xFFFCD34D), Color(0xFFF97316), Color(0x7A322713), Color(0x9E161008)),
-    COPPER("copper", "Copper", "Espresso & champagne", Color(0xFFE09F6B), Color(0xFFB45309), Color(0xFF9A3412), Color(0xFF0C0806), Color(0xFFF3C89E), Color(0xFF1B0F07), Color(0x4EB45309), Color(0x3692400E), Color(0x2EE09F6B), Color(0xFFE09F6B), Color(0xFF9A3412), Color(0x7A302218), Color(0x9E160F0A)),
+    VYSE("vyse", "Vyse", "Amber light, violet haze", Color(0xFFFFA53A), Color(0xFFFF6A00), Color(0xFF7A5CFF), Color(0xFF0B0706), Color(0xFFFFC978), Color(0xFF1A0E02), Color(0x40FF6A00), Color(0x2A7A5CFF), Color(0x22FFA53A), Color(0xFFFFA53A), Color(0xFF7A5CFF), Color(0x7A362314), Color(0x9E191009)),
+    SUNSET("sunset", "Sunset", "Coral flame & dusk", Color(0xFFFF7A59), Color(0xFFE11D48), Color(0xFFC026D3), Color(0xFF0C0609), Color(0xFFFDBA74), Color(0xFF1B0905), Color(0x42F97316), Color(0x2CC026D3), Color(0x26FB7185), Color(0xFFFF7A59), Color(0xFFC026D3), Color(0x7A381D1E), Color(0x9E190C11)),
+    CRIMSON("crimson", "Crimson", "Cinema ruby", Color(0xFFFB7185), Color(0xFFE11D48), Color(0xFFBE123C), Color(0xFF0C0508), Color(0xFFFDA4AF), Color(0xFF1C0509), Color(0x40E11D48), Color(0x20F43F5E), Color(0x1EC026D3), Color(0xFFFB7185), Color(0xFFF43F5E), Color(0x7A331820), Color(0x9E170A0E)),
+    AMBER("amber", "Amber", "Warm honey gold", Color(0xFFFBBF24), Color(0xFFD97706), Color(0xFFF59E0B), Color(0xFF0B0804), Color(0xFFFDE68A), Color(0xFF1B1203), Color(0x3CD97706), Color(0x24EA580C), Color(0x1EFBBF24), Color(0xFFFCD34D), Color(0xFFF97316), Color(0x7A322713), Color(0x9E161008)),
+    COPPER("copper", "Copper", "Espresso & champagne", Color(0xFFE09F6B), Color(0xFFB45309), Color(0xFF9A3412), Color(0xFF0C0806), Color(0xFFF3C89E), Color(0xFF1B0F07), Color(0x38B45309), Color(0x2292400E), Color(0x1FE09F6B), Color(0xFFE09F6B), Color(0xFF9A3412), Color(0x7A302218), Color(0x9E160F0A)),
 
     // Rose / Purple
-    BLOOM("bloom", "Bloom", "Electric rose", Color(0xFFEC4899), Color(0xFFBE185D), Color(0xFFA855F7), Color(0xFF0C050A), Color(0xFFF9A8D4), Color(0xFF1A0410), Color(0x58BE185D), Color(0x40A855F7), Color(0x36EC4899), Color(0xFFEC4899), Color(0xFFE879F9), Color(0x7A331828), Color(0x9E180A14)),
-    SAKURA("sakura", "Sakura", "Blossom & plum frost", Color(0xFFF4A8C4), Color(0xFFDB2777), Color(0xFF818CF8), Color(0xFF0B070E), Color(0xFFFBCFE8), Color(0xFF1B0812), Color(0x4EF472B6), Color(0x3A818CF8), Color(0x32FBCFE8), Color(0xFFF4A8C4), Color(0xFFA5B4FC), Color(0x7A312030), Color(0x9E170F18)),
-    AMETHYST("amethyst", "Amethyst", "Orchid neon glass", Color(0xFFA78BFA), Color(0xFF7C3AED), Color(0xFFE879F9), Color(0xFF08060E), Color(0xFFDDD6FE), Color(0xFF0D0818), Color(0x5A7C3AED), Color(0x40E879F9), Color(0x3638BDF8), Color(0xFFA78BFA), Color(0xFFE879F9), Color(0x7A251D38), Color(0x9E110E1B)),
-    VIOLET("violet", "Violet", "Deep indigo dusk", Color(0xFF818CF8), Color(0xFF4F46E5), Color(0xFF6366F1), Color(0xFF060711), Color(0xFFC7D2FE), Color(0xFF080A1A), Color(0x544F46E5), Color(0x3C3B82F6), Color(0x347C3AED), Color(0xFF818CF8), Color(0xFF6366F1), Color(0x7A1C2038), Color(0x9E0D0F1C)),
+    BLOOM("bloom", "Bloom", "Electric rose", Color(0xFFEC4899), Color(0xFFBE185D), Color(0xFFA855F7), Color(0xFF0C050A), Color(0xFFF9A8D4), Color(0xFF1A0410), Color(0x40BE185D), Color(0x28A855F7), Color(0x22EC4899), Color(0xFFEC4899), Color(0xFFE879F9), Color(0x7A331828), Color(0x9E180A14)),
+    SAKURA("sakura", "Sakura", "Blossom & plum frost", Color(0xFFF4A8C4), Color(0xFFDB2777), Color(0xFF818CF8), Color(0xFF0B070E), Color(0xFFFBCFE8), Color(0xFF1B0812), Color(0x36F472B6), Color(0x26818CF8), Color(0x20FBCFE8), Color(0xFFF4A8C4), Color(0xFFA5B4FC), Color(0x7A312030), Color(0x9E170F18)),
+    AMETHYST("amethyst", "Amethyst", "Orchid neon glass", Color(0xFFA78BFA), Color(0xFF7C3AED), Color(0xFFE879F9), Color(0xFF08060E), Color(0xFFDDD6FE), Color(0xFF0D0818), Color(0x407C3AED), Color(0x28E879F9), Color(0x2238BDF8), Color(0xFFA78BFA), Color(0xFFE879F9), Color(0x7A251D38), Color(0x9E110E1B)),
+    VIOLET("violet", "Violet", "Deep indigo dusk", Color(0xFF818CF8), Color(0xFF4F46E5), Color(0xFF6366F1), Color(0xFF060711), Color(0xFFC7D2FE), Color(0xFF080A1A), Color(0x3E4F46E5), Color(0x263B82F6), Color(0x227C3AED), Color(0xFF818CF8), Color(0xFF6366F1), Color(0x7A1C2038), Color(0x9E0D0F1C)),
 
     // Blue / Arctic
-    ABYSS("abyss", "Abyss", "Cobalt midnight", Color(0xFF60A5FA), Color(0xFF1D4ED8), Color(0xFF3B82F6), Color(0xFF040812), Color(0xFFBFDBFE), Color(0xFF041021), Color(0x581D4ED8), Color(0x3C6366F1), Color(0x3238BDF8), Color(0xFF60A5FA), Color(0xFF818CF8), Color(0x7A13223A), Color(0x9E09101E)),
-    OCEAN("ocean", "Ocean", "Sky wave glass", Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF0EA5E9), Color(0xFF040A12), Color(0xFFBAE6FD), Color(0xFF03121E), Color(0x580EA5E9), Color(0x3E6366F1), Color(0x3422D3EE), Color(0xFF38BDF8), Color(0xFF6366F1), Color(0x7A122638), Color(0x9E08121E)),
-    NORD("nord", "Nord", "Arctic slate frost", Color(0xFF88C0D0), Color(0xFF5E81AC), Color(0xFFB48EAD), Color(0xFF0A0E14), Color(0xFFBCE3EE), Color(0xFF0B151B), Color(0x485E81AC), Color(0x3888C0D0), Color(0x2EB48EAD), Color(0xFF88C0D0), Color(0xFF81A1C1), Color(0x7A1F2937), Color(0x9E10161F)),
-    GLACIER("glacier", "Glacier", "Cyan ice prism", Color(0xFF22D3EE), Color(0xFF0891B2), Color(0xFF06B6D4), Color(0xFF030B0F), Color(0xFFA5F3FC), Color(0xFF02161C), Color(0x580891B2), Color(0x3C38BDF8), Color(0x3422D3EE), Color(0xFF22D3EE), Color(0xFF38BDF8), Color(0x7A0E2A35), Color(0x9E06141A)),
+    ABYSS("abyss", "Abyss", "Cobalt midnight", Color(0xFF60A5FA), Color(0xFF1D4ED8), Color(0xFF3B82F6), Color(0xFF040812), Color(0xFFBFDBFE), Color(0xFF041021), Color(0x401D4ED8), Color(0x266366F1), Color(0x2038BDF8), Color(0xFF60A5FA), Color(0xFF818CF8), Color(0x7A13223A), Color(0x9E09101E)),
+    OCEAN("ocean", "Ocean", "Sky wave glass", Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF0EA5E9), Color(0xFF040A12), Color(0xFFBAE6FD), Color(0xFF03121E), Color(0x400EA5E9), Color(0x286366F1), Color(0x2222D3EE), Color(0xFF38BDF8), Color(0xFF6366F1), Color(0x7A122638), Color(0x9E08121E)),
+    NORD("nord", "Nord", "Arctic slate frost", Color(0xFF88C0D0), Color(0xFF5E81AC), Color(0xFFB48EAD), Color(0xFF0A0E14), Color(0xFFBCE3EE), Color(0xFF0B151B), Color(0x325E81AC), Color(0x2488C0D0), Color(0x1EB48EAD), Color(0xFF88C0D0), Color(0xFF81A1C1), Color(0x7A1F2937), Color(0x9E10161F)),
+    GLACIER("glacier", "Glacier", "Cyan ice prism", Color(0xFF22D3EE), Color(0xFF0891B2), Color(0xFF06B6D4), Color(0xFF030B0F), Color(0xFFA5F3FC), Color(0xFF02161C), Color(0x400891B2), Color(0x2638BDF8), Color(0x2222D3EE), Color(0xFF22D3EE), Color(0xFF38BDF8), Color(0x7A0E2A35), Color(0x9E06141A)),
 
     // Green
-    EMERALD("emerald", "Emerald", "Teal mist glass", Color(0xFF34D399), Color(0xFF059669), Color(0xFF2DD4BF), Color(0xFF040C0A), Color(0xFFA7F3D0), Color(0xFF031710), Color(0x5210B981), Color(0x3A14B8A6), Color(0x3034D399), Color(0xFF34D399), Color(0xFF2DD4BF), Color(0x7A102A22), Color(0x9E081410)),
-    CANOPY("canopy", "Canopy", "Forest sage", Color(0xFF4ADE80), Color(0xFF15803D), Color(0xFF22C55E), Color(0xFF050B06), Color(0xFFBBF7D0), Color(0xFF05180B), Color(0x4C15803D), Color(0x340D9488), Color(0x2C4ADE80), Color(0xFF4ADE80), Color(0xFF10B981), Color(0x7A142919), Color(0x9E09130B)),
-    MINT("mint", "Mint", "Cyber lime & aqua", Color(0xFFA3E635), Color(0xFF65A30D), Color(0xFF10B981), Color(0xFF060B06), Color(0xFFD9F99D), Color(0xFF0D1803), Color(0x4A65A30D), Color(0x3A06B6D4), Color(0x30A3E635), Color(0xFFA3E635), Color(0xFF2DD4BF), Color(0x7A1D2A14), Color(0x9E0C1308));
+    EMERALD("emerald", "Emerald", "Teal mist glass", Color(0xFF34D399), Color(0xFF059669), Color(0xFF2DD4BF), Color(0xFF040C0A), Color(0xFFA7F3D0), Color(0xFF031710), Color(0x3C10B981), Color(0x2614B8A6), Color(0x2034D399), Color(0xFF34D399), Color(0xFF2DD4BF), Color(0x7A102A22), Color(0x9E081410)),
+    CANOPY("canopy", "Canopy", "Forest sage", Color(0xFF4ADE80), Color(0xFF15803D), Color(0xFF22C55E), Color(0xFF050B06), Color(0xFFBBF7D0), Color(0xFF05180B), Color(0x3615803D), Color(0x220D9488), Color(0x1C4ADE80), Color(0xFF4ADE80), Color(0xFF10B981), Color(0x7A142919), Color(0x9E09130B)),
+    MINT("mint", "Mint", "Cyber lime & aqua", Color(0xFFA3E635), Color(0xFF65A30D), Color(0xFF10B981), Color(0xFF060B06), Color(0xFFD9F99D), Color(0xFF0D1803), Color(0x3465A30D), Color(0x2606B6D4), Color(0x20A3E635), Color(0xFFA3E635), Color(0xFF2DD4BF), Color(0x7A1D2A14), Color(0x9E0C1308));
 
     companion object {
         fun fromId(id: String?): ThemePreset =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: PRISM
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: WHITE
     }
 }
 
@@ -152,11 +151,12 @@ object SmoothColors {
         MaterialColorEngine.generate(CuratedPalette.AMBER.seed, CuratedPalette.AMBER.variant, isDark = true, curatedRef = CuratedPalette.AMBER),
     )
 
-    var preset: ThemePreset by mutableStateOf(ThemePreset.PRISM)
-    var accentPreset: ThemePreset by mutableStateOf(ThemePreset.PRISM)
+    var preset: ThemePreset by mutableStateOf(ThemePreset.WHITE)
+    var accentPreset: ThemePreset by mutableStateOf(ThemePreset.WHITE)
     var glassStyle: GlassStyle by mutableStateOf(GlassStyle.FROSTED)
     var glassBlurDp: Int by mutableStateOf(24)
     var glassTintPercent: Int by mutableStateOf(16)
+    var appIconId: String by mutableStateOf("prism")
 
     val isMaterial: Boolean get() = uiStyle == UiStyle.MATERIAL
 
@@ -392,7 +392,13 @@ fun AmbientBackground(
     }
     val hazeState = remember { HazeState() }
     val p = SmoothColors.preset
-    Box(modifier = modifier.fillMaxSize().background(p.canvas)) {
+    val leftDark = Color(
+        red = p.canvas.red * 0.42f,
+        green = p.canvas.green * 0.42f,
+        blue = p.canvas.blue * 0.42f,
+        alpha = 1f,
+    )
+    Box(modifier = modifier.fillMaxSize().background(leftDark)) {
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
@@ -403,74 +409,51 @@ fun AmbientBackground(
                     val h = size.height
                     val base = maxOf(w, h)
 
-                    // Top-left luminous orb (vivid violet / primary glow)
-                    val g1Center = Offset(w * 0.16f, h * 0.16f)
-                    val g1Radius = base * 0.62f
+                    val g1Center = Offset(w * 0.28f, h * 0.14f)
+                    val g1Radius = base * 0.68f
                     val g1Brush = Brush.radialGradient(
-                        colors = listOf(
-                            preset.glow1.copy(alpha = (preset.glow1.alpha * 0.92f).coerceIn(0.24f, 0.58f)),
-                            preset.glow1.copy(alpha = (preset.glow1.alpha * 0.36f).coerceIn(0.08f, 0.24f)),
-                            Color.Transparent,
-                        ),
+                        colors = listOf(preset.glow1.copy(alpha = (preset.glow1.alpha * 0.95f).coerceAtMost(0.36f)), Color.Transparent),
                         center = g1Center,
                         radius = g1Radius,
                     )
 
-                    // Top-right warm orb (rose / magenta / secondary glow)
-                    val g2Center = Offset(w * 0.84f, h * 0.20f)
-                    val g2Radius = base * 0.56f
+                    val g2Center = Offset(w * 0.86f, h * 0.24f)
+                    val g2Radius = base * 0.58f
                     val g2Brush = Brush.radialGradient(
-                        colors = listOf(
-                            preset.glow2.copy(alpha = (preset.glow2.alpha * 0.88f).coerceIn(0.20f, 0.52f)),
-                            preset.glow2.copy(alpha = (preset.glow2.alpha * 0.32f).coerceIn(0.07f, 0.20f)),
-                            Color.Transparent,
-                        ),
+                        colors = listOf(preset.glow2.copy(alpha = (preset.glow2.alpha * 0.90f).coerceAtMost(0.28f)), Color.Transparent),
                         center = g2Center,
                         radius = g2Radius,
                     )
 
-                    // Bottom-left / center-bottom orb (cobalt / cyan / tertiary glow)
-                    val g3Center = Offset(w * 0.28f, h * 0.86f)
-                    val g3Radius = base * 0.58f
+                    val g3Center = Offset(w * 0.64f, h * 0.82f)
+                    val g3Radius = base * 0.56f
                     val g3Brush = Brush.radialGradient(
-                        colors = listOf(
-                            preset.glow3.copy(alpha = (preset.glow3.alpha * 0.86f).coerceIn(0.18f, 0.48f)),
-                            preset.glow3.copy(alpha = (preset.glow3.alpha * 0.30f).coerceIn(0.06f, 0.18f)),
-                            Color.Transparent,
-                        ),
+                        colors = listOf(preset.glow3.copy(alpha = (preset.glow3.alpha * 0.85f).coerceAtMost(0.24f)), Color.Transparent),
                         center = g3Center,
                         radius = g3Radius,
                     )
 
-                    // Center-right ambient haze bloom
-                    val hazeCenter = Offset(w * 0.68f, h * 0.68f)
-                    val hazeRadius = base * 0.52f
+                    val hazeCenter = Offset(w * 0.52f, h * 0.46f)
+                    val hazeRadius = base * 0.54f
                     val hazeBrush = Brush.radialGradient(
-                        colors = listOf(preset.haze.copy(alpha = 0.22f), Color.Transparent),
+                        colors = listOf(preset.haze.copy(alpha = 0.085f), Color.Transparent),
                         center = hazeCenter,
                         radius = hazeRadius,
                     )
 
-                    // Soft luminous ring behind cards (gives real frosted blur tactile depth like the preview)
-                    val ringCenter = Offset(w * 0.72f, h * 0.42f)
-                    val ringRadius = minOf(w, h) * 0.32f
-                    val ringBrush = Brush.linearGradient(
-                        colors = listOf(
-                            preset.accent.copy(alpha = 0.24f),
-                            preset.haze.copy(alpha = 0.18f),
-                            preset.glow3.copy(alpha = 0.20f),
-                        ),
-                        start = Offset(ringCenter.x - ringRadius, ringCenter.y - ringRadius),
-                        end = Offset(ringCenter.x + ringRadius, ringCenter.y + ringRadius),
+                    // Gentle left-edge darkening strictly behind SmoothSideRail
+                    val leftFadeBrush = Brush.horizontalGradient(
+                        0.00f to Color.Black.copy(alpha = 0.65f),
+                        0.10f to Color.Black.copy(alpha = 0.32f),
+                        0.22f to Color.Transparent,
                     )
-                    val ringStroke = Stroke(width = (minOf(w, h) * 0.045f).coerceIn(14f, 42f))
 
                     onDrawBehind {
                         drawCircle(brush = g1Brush, radius = g1Radius, center = g1Center)
                         drawCircle(brush = g2Brush, radius = g2Radius, center = g2Center)
                         drawCircle(brush = g3Brush, radius = g3Radius, center = g3Center)
                         drawCircle(brush = hazeBrush, radius = hazeRadius, center = hazeCenter)
-                        drawCircle(brush = ringBrush, radius = ringRadius, center = ringCenter, style = ringStroke)
+                        drawRect(brush = leftFadeBrush)
                     }
                 },
         )
@@ -563,6 +546,7 @@ fun SmoothPlayerTheme(
     glassStyle: GlassStyle = SmoothColors.glassStyle,
     glassBlurDp: Int = SmoothColors.glassBlurDp,
     glassTintPercent: Int = SmoothColors.glassTintPercent,
+    appIconId: String = SmoothColors.appIconId,
     uiScalePercent: Int = 100,
     uiStyle: UiStyle = UiStyle.GLASS,
     materialColorSource: MaterialColorSource = MaterialColorSource.CURATED,
@@ -645,6 +629,7 @@ fun SmoothPlayerTheme(
     if (SmoothColors.glassStyle != glassStyle) SmoothColors.glassStyle = glassStyle
     if (SmoothColors.glassBlurDp != glassBlurDp) SmoothColors.glassBlurDp = glassBlurDp
     if (SmoothColors.glassTintPercent != glassTintPercent) SmoothColors.glassTintPercent = glassTintPercent
+    if (SmoothColors.appIconId != appIconId) SmoothColors.appIconId = appIconId
     if (SmoothColors.uiStyle != uiStyle) SmoothColors.uiStyle = uiStyle
     if (SmoothColors.isDarkMode != effectiveDark) SmoothColors.isDarkMode = effectiveDark
     if (uiStyle == UiStyle.MATERIAL && SmoothColors.materialScheme != computedMaterialScheme) {

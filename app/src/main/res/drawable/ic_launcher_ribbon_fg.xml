@@ -1,0 +1,38 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Back translucent vertical left ribbon wall -->
+    <path android:pathData="M36.1,40.0 C36.1,32.7 42.8,29.9 49.5,33.8 L49.5,38.3 C43.9,36.1 41.1,38.3 41.1,42.8 L41.1,65.2 C41.1,69.7 43.9,71.9 49.5,69.7 L49.5,74.2 C42.8,78.1 36.1,75.3 36.1,68.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="42" android:startY="31" android:endX="42" android:endY="77"
+                android:startColor="#B8E89A8B" android:centerColor="#73B86B60" android:endColor="#C7F29A86" />
+        </aapt:attr>
+    </path>
+    <!-- Inner sweeping S-twist -->
+    <path android:pathData="M36.6,39.4 C37.8,32.2 45.0,30.5 50.6,35.5 C56.2,40.6 54.0,49.5 47.3,57.9 C41.1,65.2 37.8,70.2 42.2,74.7 C37.8,73.6 36.1,69.7 36.1,64.6 C36.1,55.7 44.5,50.1 45.6,43.9 C46.2,40.0 42.2,37.2 36.6,39.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="37" android:startY="33" android:endX="52" android:endY="74"
+                android:startColor="#EBFFD9C4" android:centerColor="#9ED87568" android:endColor="#E6F7B387" />
+        </aapt:attr>
+    </path>
+    <!-- Lower-right sweeping ribbon band -->
+    <path android:pathData="M36.6,67.4 C36.6,75.3 44.5,78.1 52.3,73.6 L72.5,61.8 C78.1,58.5 78.1,50.1 72.5,46.7 L67.4,49.5 C71.9,52.3 71.9,56.8 66.9,59.6 L49.5,69.7 C43.9,73.0 40.0,70.8 40.0,66.3 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="37" android:startY="75" android:endX="77" android:endY="48"
+                android:startColor="#FFF59A86" android:centerColor="#B8E58574" android:endColor="#FFFFE1B8" />
+        </aapt:attr>
+    </path>
+    <!-- Upper-right twisted frosted ribbon band -->
+    <path android:pathData="M36.6,40.6 C36.6,32.7 44.5,29.9 52.3,34.4 L72.5,46.2 C78.1,49.5 78.1,57.9 72.5,61.3 C68.0,64.1 63.5,62.4 59.0,60.2 C64.1,59.6 69.1,57.4 69.7,54.0 C70.2,51.2 66.3,48.4 60.7,45.0 L49.5,38.3 C43.9,35.0 40.0,37.2 40.0,41.7 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="37" android:startY="32" android:endX="77" android:endY="61"
+                android:startColor="#FFFFD2BE" android:centerColor="#FFF39884" android:endColor="#FFFFC38F" />
+        </aapt:attr>
+    </path>
+    <!-- Soft glossy rim highlight -->
+    <path android:pathData="M37.5,40.0 C37.5,33.6 43.9,31.3 50.4,35.0 L71.1,47.0 C75.8,49.8 75.8,57.6 71.1,60.4 L50.4,72.5 C43.9,76.1 37.5,73.9 37.5,67.4 Z"
+        android:fillColor="#00000000" android:strokeColor="#B8FFF4EC" android:strokeWidth="0.7" />
+</vector>

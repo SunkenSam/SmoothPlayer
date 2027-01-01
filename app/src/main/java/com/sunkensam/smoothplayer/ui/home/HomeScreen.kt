@@ -727,6 +727,7 @@ fun HomeScreen(
             onGlassStyle = viewModel::setGlassStyleId,
             onGlassBlurDp = viewModel::setGlassBlurDp,
             onGlassTintPercent = viewModel::setGlassTintPercent,
+            onAppIcon = viewModel::setAppIconId,
             onUiScale = viewModel::setUiScalePercent,
             onUiStyle = viewModel::setUiStyleId,
             onMaterialColorSource = viewModel::setMaterialColorSourceId,

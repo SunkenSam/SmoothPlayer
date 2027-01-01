@@ -21,11 +21,12 @@ data class AppSettings(
     val backgroundAudio: Boolean = true,
     val rememberScope: RememberScope = RememberScope.VIDEO,
     val lastSeenLibraryTimeSec: Long = 0L,
-    val themePresetId: String = "prism",
-    val accentPresetId: String = "prism",
+    val themePresetId: String = "white",
+    val accentPresetId: String = "white",
     val glassStyleId: String = "frosted",
     val glassBlurDp: Int = 24,
     val glassTintPercent: Int = 16,
+    val appIconId: String = "prism",
     val uiScalePercent: Int = 100,
     val driveSyncEnabled: Boolean = false,
     // Material You interface style (independent from Glass choices)
@@ -49,22 +50,18 @@ class SettingsStore(context: Context) {
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     private fun readSettings(): AppSettings {
-        // One-time migration (v3.6.0 Glide): apply the rimless Prism frosted-glass
-        // look once on upgrade so existing installs see the new Glide theme right away;
-        // any theme, style, or blur/tint change picked afterwards sticks.
-        if (!prefs.getBoolean("glide_prism_glass_v1", false)) {
-            prefs.edit()
-                .putBoolean("glide_prism_glass_v1", true)
-                .putBoolean("theme_white_default_v1", true)
-                .putString("ui_style_id", "glass")
-                .putString("theme_preset_id", "prism")
-                .putString("accent_preset_id", "prism")
-                .putString("glass_style_id", "frosted")
-                .putInt("glass_blur_dp", 24)
-                .putInt("glass_tint_percent", 16)
-                .apply()
+        // One-time migration (v3.6.1): restore original White default if v3.6.0 auto-switched to Prism.
+        if (!prefs.getBoolean("glide_restore_bg_v1", false)) {
+            val edit = prefs.edit().putBoolean("glide_restore_bg_v1", true)
+            if (prefs.getString("theme_preset_id", null) == "prism") {
+                edit.putString("theme_preset_id", "white")
+            }
+            if (prefs.getString("accent_preset_id", null) == "prism") {
+                edit.putString("accent_preset_id", "white")
+            }
+            edit.apply()
         }
-        val storedTheme = prefs.getString("theme_preset_id", "prism") ?: "prism"
+        val storedTheme = prefs.getString("theme_preset_id", "white") ?: "white"
         val storedAccent = prefs.getString("accent_preset_id", storedTheme) ?: storedTheme
         val defaultSource = if (android.os.Build.VERSION.SDK_INT >= 31) "wallpaper" else "curated"
         val legacyHold = legacyPrefs.getFloat("holdSpeed", 2.0f).toDouble()
@@ -92,6 +89,7 @@ class SettingsStore(context: Context) {
             glassStyleId = prefs.getString("glass_style_id", "frosted") ?: "frosted",
             glassBlurDp = prefs.getInt("glass_blur_dp", 24).coerceIn(0, 40),
             glassTintPercent = prefs.getInt("glass_tint_percent", 16).coerceIn(4, 78),
+            appIconId = prefs.getString("app_icon_id", "prism") ?: "prism",
             uiScalePercent = prefs.getInt("ui_scale_percent", 100).coerceIn(75, 130),
             driveSyncEnabled = prefs.getBoolean("drive_sync_enabled", false),
             uiStyleId = prefs.getString("ui_style_id", "glass") ?: "glass",
@@ -130,6 +128,7 @@ class SettingsStore(context: Context) {
             .putString("glass_style_id", next.glassStyleId)
             .putInt("glass_blur_dp", next.glassBlurDp)
             .putInt("glass_tint_percent", next.glassTintPercent)
+            .putString("app_icon_id", next.appIconId)
             .putInt("ui_scale_percent", next.uiScalePercent)
             .putBoolean("drive_sync_enabled", next.driveSyncEnabled)
             .putString("ui_style_id", next.uiStyleId)
@@ -171,6 +170,7 @@ class SettingsStore(context: Context) {
     }
     fun setGlassBlurDp(dp: Int) = update { it.copy(glassBlurDp = dp.coerceIn(0, 40)) }
     fun setGlassTintPercent(pct: Int) = update { it.copy(glassTintPercent = pct.coerceIn(4, 78)) }
+    fun setAppIconId(id: String) = update { it.copy(appIconId = id) }
     fun setUiScalePercent(pct: Int) = update { it.copy(uiScalePercent = pct.coerceIn(75, 130)) }
     fun setDriveSyncEnabled(enabled: Boolean) = update { it.copy(driveSyncEnabled = enabled) }
     fun setUiStyleId(id: String) = update { it.copy(uiStyleId = id) }

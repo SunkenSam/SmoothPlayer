@@ -678,7 +678,12 @@ internal fun MediaHubHome(
                 Row(
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .frostedGlass(shape = CircleShape, elevated = true)
+                        .frostedGlass(
+                            shape = CircleShape,
+                            elevated = true,
+                            borderColor = if (SmoothColors.isMaterial) null else Color.White.copy(alpha = 0.16f),
+                            borderWidth = 0.6.dp,
+                        )
                         .horizontalScroll(rememberScrollState())
                         .padding(5.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -715,7 +720,12 @@ internal fun MediaHubHome(
                             shape = CircleShape,
                             elevated = true,
                             accent = panelOpen,
-                            borderColor = if (panelOpen) SmoothColors.AccentBorder else null,
+                            borderColor = when {
+                                panelOpen -> SmoothColors.AccentBorder
+                                SmoothColors.isMaterial -> null
+                                else -> Color.White.copy(alpha = 0.16f)
+                            },
+                            borderWidth = if (panelOpen) 0.9.dp else 0.6.dp,
                         )
                         .clickable { panelOpen = !panelOpen },
                     contentAlignment = Alignment.Center,

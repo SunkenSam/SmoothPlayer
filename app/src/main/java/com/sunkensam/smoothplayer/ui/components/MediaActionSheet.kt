@@ -71,6 +71,7 @@ import com.sunkensam.smoothplayer.ui.drive.DriveSettingsSection
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.CuratedPalette
 import com.sunkensam.smoothplayer.ui.theme.GlassStyle
+import com.sunkensam.smoothplayer.ui.theme.GlideAppIcon
 import com.sunkensam.smoothplayer.ui.theme.MaterialColorEngine
 import com.sunkensam.smoothplayer.ui.theme.MaterialColorSource
 import com.sunkensam.smoothplayer.ui.theme.MaterialContrast
@@ -485,6 +486,7 @@ fun SettingsAndAboutBottomSheet(
     onGlassStyle: (String) -> Unit = {},
     onGlassBlurDp: (Int) -> Unit = {},
     onGlassTintPercent: (Int) -> Unit = {},
+    onAppIcon: (String) -> Unit = {},
     onUiScale: (Int) -> Unit = {},
     onUiStyle: (String) -> Unit = {},
     onMaterialColorSource: (String) -> Unit = {},
@@ -517,6 +519,39 @@ fun SettingsAndAboutBottomSheet(
             },
             appearance = {
                 val activeStyle = UiStyle.fromId(settings.uiStyleId)
+                SettingsHeading("APP ICON")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                ) {
+                    GlideAppIcon.entries.forEach { icon ->
+                        val selected = settings.appIconId.equals(icon.id, ignoreCase = true)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .frostedGlass(
+                                    shape = RoundedCornerShape(14.dp),
+                                    elevated = selected,
+                                    accent = selected,
+                                    borderWidth = if (selected) 1.5.dp else 0.dp,
+                                )
+                                .clickable { onAppIcon(icon.id) }
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            SmoothLogoBadge(size = 42.dp, iconId = icon.id)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = icon.label,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) SmoothColors.Accent else SmoothColors.TextSecondary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
                 SettingsHeading("INTERFACE STYLE")
                 Row(
                     modifier = Modifier
