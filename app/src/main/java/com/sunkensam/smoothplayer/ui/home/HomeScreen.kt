@@ -627,7 +627,7 @@ fun HomeScreen(
                                             label = "Watched",
                                             icon = SmoothIcons.CheckCircle,
                                             onClick = {
-                                                viewModel.markWatchedBatch(pickedItems.map { it.uriString })
+                                                viewModel.markWatchedBatch(pickedItems.map { it.uriString to it.durationMs }, watched = true)
                                                 selectedMediaUris = emptySet()
                                             },
                                         ),

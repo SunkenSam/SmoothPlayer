@@ -629,7 +629,7 @@ internal fun RecentHubScreen(
                                 label = "Watched",
                                 icon = SmoothIcons.CheckCircle,
                                 onClick = {
-                                    viewModel.markWatchedBatch(pickedEntries.map { it.uri })
+                                    viewModel.markWatchedBatch(pickedEntries.map { it.uri to it.durationMs }, watched = true)
                                     selectedUris = emptySet()
                                 },
                             ),
