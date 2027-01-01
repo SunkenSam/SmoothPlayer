@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: HomeViewModel by viewModels()
     private var crashReportDialog by mutableStateOf<String?>(null)
-    private var pendingDeleteItem: MediaItem? = null
+    private var pendingDeleteItems: List<MediaItem> = emptyList()
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -110,12 +110,13 @@ class MainActivity : ComponentActivity() {
     private val deletePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
-        val item = pendingDeleteItem
-        pendingDeleteItem = null
-        if (result.resultCode == Activity.RESULT_OK && item != null) {
-            viewModel.removeFromHistory(item.uriString)
+        val items = pendingDeleteItems
+        pendingDeleteItems = emptyList()
+        if (result.resultCode == Activity.RESULT_OK && items.isNotEmpty()) {
+            viewModel.removeFromHistoryBatch(items.map { it.uriString })
             viewModel.rescan()
-            Toast.makeText(this, "Deleted ${item.cleanTitle}", Toast.LENGTH_SHORT).show()
+            val msg = if (items.size == 1) "Deleted ${items.first().cleanTitle}" else "Deleted ${items.size} items"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -416,6 +417,9 @@ class MainActivity : ComponentActivity() {
                             onRequestPermission = { requestMediaPermissions() },
                             onShareItem = { shareMedia(it) },
                             onDeleteItem = { deleteMedia(it) },
+                            onDeleteItems = { deleteMediaBatch(it) },
+                            onPlayLocalQueue = { launchLocalQueue(it) },
+                            onPlayHistoryQueue = { launchHistoryQueue(it) },
                             onPlayDriveFile = { fileId, title, label, queue ->
                                 launchDrivePlayer(fileId, title, label, queue)
                             },
@@ -615,6 +619,7 @@ class MainActivity : ComponentActivity() {
         fromStart: Boolean,
         isVideo: Boolean,
         dataPath: String? = null,
+        localQueueUris: List<String> = emptyList(),
     ) {
         try {
             startActivity(
@@ -626,12 +631,50 @@ class MainActivity : ComponentActivity() {
                     putExtra("from_start", fromStart)
                     putExtra("is_video", isVideo)
                     if (!dataPath.isNullOrBlank()) putExtra("data_path", dataPath)
+                    if (localQueueUris.isNotEmpty()) {
+                        putStringArrayListExtra("local_queue_uris", ArrayList(localQueueUris))
+                    }
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 },
             )
         } catch (t: Throwable) {
             CrashStore.record(this, "MainActivity.launchPlayer", t, markPending = false)
             crashReportDialog = CrashStore.getLastReport(this)
+        }
+    }
+
+    private fun launchLocalQueue(items: List<MediaItem>) {
+        val first = items.firstOrNull() ?: return
+        launchPlayer(
+            uri = first.uri,
+            title = first.title,
+            folder = first.folder,
+            fromStart = false,
+            isVideo = first.isVideo,
+            dataPath = first.dataPath,
+            localQueueUris = items.map { it.uriString },
+        )
+    }
+
+    private fun launchHistoryQueue(entries: List<HistoryEntry>) {
+        val first = entries.firstOrNull() ?: return
+        val driveIds = entries.mapNotNull { it.uri.takeIf { u -> u.startsWith("drive:") }?.removePrefix("drive:") }
+        if (first.uri.startsWith("drive:")) {
+            launchDrivePlayer(
+                first.uri.removePrefix("drive:"),
+                first.title,
+                first.folder,
+                driveIds.ifEmpty { listOf(first.uri.removePrefix("drive:")) },
+            )
+            return
+        }
+        val allLocal = (viewModel.uiState.value.videos + viewModel.uiState.value.audios)
+            .associateBy { it.uriString }
+        val localItems = entries.mapNotNull { allLocal[it.uri] }
+        if (localItems.isNotEmpty()) {
+            launchLocalQueue(localItems)
+        } else {
+            playHistoryEntry(first, false)
         }
     }
 
@@ -667,30 +710,40 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun deleteMedia(item: MediaItem) {
-        if (Build.VERSION.SDK_INT >= 30 && item.uri.scheme == "content") {
+    private fun deleteMedia(item: MediaItem) = deleteMediaBatch(listOf(item))
+
+    private fun deleteMediaBatch(items: List<MediaItem>) {
+        if (items.isEmpty()) return
+        val contentItems = items.filter { it.uri.scheme == "content" }
+        if (Build.VERSION.SDK_INT >= 30 && contentItems.isNotEmpty()) {
             try {
-                pendingDeleteItem = item
-                val pi = MediaStore.createDeleteRequest(contentResolver, listOf(item.uri))
+                pendingDeleteItems = contentItems
+                val pi = MediaStore.createDeleteRequest(contentResolver, contentItems.map { it.uri })
                 deletePermissionLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
                 return
             } catch (_: Exception) {
-                pendingDeleteItem = null
+                pendingDeleteItems = emptyList()
             }
         }
-        try {
-            val rows = contentResolver.delete(item.uri, null, null)
-            if (rows > 0) {
-                viewModel.removeFromHistory(item.uriString)
-                viewModel.rescan()
-                Toast.makeText(this, "Deleted ${item.cleanTitle}", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, "Could not delete file", Toast.LENGTH_SHORT).show()
-            }
-        } catch (e: SecurityException) {
-            Toast.makeText(this, "Android blocked deleting this file outside app storage", Toast.LENGTH_LONG).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Delete failed: ${e.message}", Toast.LENGTH_SHORT).show()
+        var deleted = 0
+        val deletedUris = mutableListOf<String>()
+        for (item in items) {
+            try {
+                val rows = contentResolver.delete(item.uri, null, null)
+                if (rows > 0) {
+                    deleted++
+                    deletedUris += item.uriString
+                }
+            } catch (_: SecurityException) {
+            } catch (_: Exception) {}
+        }
+        if (deleted > 0) {
+            viewModel.removeFromHistoryBatch(deletedUris)
+            viewModel.rescan()
+            val msg = if (deleted == 1 && items.size == 1) "Deleted ${items.first().cleanTitle}" else "Deleted $deleted item(s)"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Could not delete selected file(s)", Toast.LENGTH_SHORT).show()
         }
     }
 }

@@ -324,6 +324,19 @@ fun DriveHostScreen(
                 episodeMeta = { groupKey, season, episode ->
                     graph.matcher.episodeMeta(groupKey, season, episode)
                 },
+                onPlayDriveQueue = { fileIds, title ->
+                    val firstId = fileIds.firstOrNull() ?: return@DriveHomeScreen
+                    onPlayDriveFile(firstId, title, "", fileIds)
+                },
+                onRemoveContinueWatching = { fileIds ->
+                    app.historyStore.removeEntries(fileIds.map { DriveHistory.uri(it) })
+                },
+                onMarkWatchedFiles = { fileIds, watched ->
+                    markWatched(fileIds, watched)
+                },
+                onDownloadFiles = { fileIds ->
+                    download(fileIds)
+                },
             )
         }
     }

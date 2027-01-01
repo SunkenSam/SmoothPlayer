@@ -265,6 +265,20 @@ class HomeViewModel(
         historyStore.removeEntry(uri)
     }
 
+    fun removeFromHistoryBatch(uris: Collection<String>) {
+        historyStore.removeEntries(uris)
+    }
+
+    fun addToWatchLaterBatch(uris: Collection<String>) {
+        historyStore.addWatchLaterAll(uris)
+    }
+
+    fun markWatchedBatch(items: Collection<Pair<String, Long>>, watched: Boolean) {
+        items.forEach { (uri, durMs) ->
+            app.watchStateStore.markWatched(uri, watched, durMs)
+        }
+    }
+
     fun clearHistory() {
         historyStore.clearHistory()
     }

@@ -96,6 +96,8 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     private var driveFileId: String? = null
     private var loadedDriveFileId: String? = null
     private var driveQueue: List<String> = emptyList()
+    private var customLocalQueueUris: List<String> = emptyList()
+    private var pendingResumeHudMs: Long = 0L
     private var driveRetried401 = false
     private var playingLocalDriveFile = false
     private var driveResumeOverrideMs: Long? = null
@@ -185,10 +187,12 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                 }
             }
             pollMpvState()
+            val s = uiState.value
             val delayMs = when {
-                !uiState.value.paused -> 250L
-                uiState.value.controlsVisible -> 500L
-                else -> 1000L
+                !s.paused && (s.controlsVisible || s.drawerOpen || drivePromptStarted) -> 350L
+                !s.paused -> 1000L
+                s.controlsVisible || s.drawerOpen -> 600L
+                else -> 1500L
             }
             handler.postDelayed(this, delayMs)
         }
@@ -268,6 +272,12 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             },
         )
         audioHelper.requestAudioFocus()
+        if (!noisyReceiverRegistered) {
+            try {
+                registerReceiver(noisyReceiver, android.content.IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+                noisyReceiverRegistered = true
+            } catch (_: Throwable) {}
+        }
 
         mpv = MpvController(this, this)
         try {
@@ -390,6 +400,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         driveFileId = intent.getStringExtra("drive_file_id")
             ?: u?.takeIf { it.scheme == "drive" }?.toString()?.removePrefix("drive:")
         driveQueue = intent.getStringArrayListExtra("drive_queue")?.toList().orEmpty()
+        customLocalQueueUris = intent.getStringArrayListExtra("local_queue_uris")?.toList().orEmpty()
         driveRetried401 = false
         currentFolder = intent.getStringExtra("folder").orEmpty()
         currentDataPath = intent.getStringExtra("data_path")
@@ -431,14 +442,18 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         }
 
         u?.let { uri ->
-            app.historyStore.recordPlayback(
-                uri = uri.toString(),
-                title = rawName,
-                positionMs = 0L,
-                durationMs = 0L,
-                folder = currentFolder,
-                isExternal = isExternal,
-            )
+            val uriStr = uri.toString()
+            val folderSnap = currentFolder
+            app.appScope.launch(Dispatchers.IO) {
+                app.historyStore.recordPlayback(
+                    uri = uriStr,
+                    title = rawName,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    folder = folderSnap,
+                    isExternal = isExternal,
+                )
+            }
             audioHelper.updateMetadata(clean, currentFolder.substringAfterLast('/'), 0L)
             if (driveFileId == null) loadFolderQueueAndThumb(uri)
         }
@@ -456,10 +471,18 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                     if (currentDataPath.isNullOrBlank()) currentDataPath = resolvedItem.dataPath
                     isVideo = resolvedItem.isVideo
                 }
-                val siblings = if (currentFolder.isNotBlank()) {
+                val siblings = if (customLocalQueueUris.isNotEmpty()) {
+                    val (allVids, allAuds) = app.mediaRepository.scanAll(showWa)
+                    val byUri = (allVids + allAuds).associateBy { it.uriString }
+                    customLocalQueueUris.mapNotNull { byUri[it] }
+                } else if (currentFolder.isNotBlank()) {
                     app.mediaRepository.scanFolderSiblings(currentFolder, isVideo, showWa)
                 } else emptyList()
-                val folderName = currentFolder.trimEnd('/').substringAfterLast('/').ifBlank { "Folder" }
+                val folderName = if (customLocalQueueUris.isNotEmpty()) {
+                    "Selected Queue (${siblings.size})"
+                } else {
+                    currentFolder.trimEnd('/').substringAfterLast('/').ifBlank { "Folder" }
+                }
                 val localEntries = siblings.mapIndexed { idx, item ->
                     val watched = app.watchStateStore.get(item.uriString)?.watched == true ||
                         app.historyStore.getEntry(item.uriString)?.finished == true
@@ -527,9 +550,23 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                         playingLocalDriveFile = true
                         currentHeaders = null
                         val localSubs = graph.downloads.localSubtitlesFor(driveId)
+                        val resumeMs = if (forceStartFromBeginning) 0L else {
+                            driveResumeOverrideMs ?: app.historyStore.getResumePositionMs("drive:$driveId", 0L)
+                        }
+                        if (resumeMs > 5_000L) {
+                            driveResumeOverrideMs = null
+                            resumedPositionApplied = true
+                            pendingResumeHudMs = resumeMs
+                        }
                         withContext(Dispatchers.Main) {
                             if (gen != loadGeneration) return@withContext
-                            val res = mpv.loadMedia(Uri.fromFile(java.io.File(local)), null, localSubs, forceReload = true)
+                            val res = mpv.loadMedia(
+                                Uri.fromFile(java.io.File(local)),
+                                null,
+                                localSubs,
+                                forceReload = true,
+                                startSec = resumeMs / 1000.0,
+                            )
                             if (res.isSuccess) loadedDriveFileId = driveId
                             if (res.isFailure) {
                                 hasLoadFailed = true
@@ -551,9 +588,23 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                         }
                         val headerStr = req.headers.entries.joinToString(",") { "${it.key}: ${it.value}" }
                         currentHeaders = headerStr
+                        val resumeMs = if (forceStartFromBeginning) 0L else {
+                            driveResumeOverrideMs ?: app.historyStore.getResumePositionMs("drive:$driveId", 0L)
+                        }
+                        if (resumeMs > 5_000L) {
+                            driveResumeOverrideMs = null
+                            resumedPositionApplied = true
+                            pendingResumeHudMs = resumeMs
+                        }
                         withContext(Dispatchers.Main) {
                             if (gen != loadGeneration) return@withContext
-                            val res = mpv.loadMedia(Uri.parse(req.url), headerStr, emptyList(), forceReload = true)
+                            val res = mpv.loadMedia(
+                                Uri.parse(req.url),
+                                headerStr,
+                                emptyList(),
+                                forceReload = true,
+                                startSec = resumeMs / 1000.0,
+                            )
                             if (res.isSuccess) loadedDriveFileId = driveId
                             if (res.isFailure) {
                                 hasLoadFailed = true
@@ -714,7 +765,14 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         loadStartedAtMs = System.currentTimeMillis()
         hasLoadFailed = false
         fileLoadedForCurrentUri = false
-        val res = mpv.loadMedia(u, currentHeaders, sidecars, forceReload = forceReload)
+        val resumeMs = if (forceStartFromBeginning) 0L else {
+            app.historyStore.getResumePositionMs(u.toString(), 0L)
+        }
+        if (resumeMs > 5_000L) {
+            resumedPositionApplied = true
+            pendingResumeHudMs = resumeMs
+        }
+        val res = mpv.loadMedia(u, currentHeaders, sidecars, forceReload = forceReload, startSec = resumeMs / 1000.0)
         if (res.isFailure) {
             hasLoadFailed = true
             uiState.update {
@@ -803,6 +861,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         loadJob?.cancel()
         loadGeneration++
         resumedPositionApplied = false
+        pendingResumeHudMs = 0L
         appliedRememberedChoices = false
         sidecarsAttached = false
         tracksLoadedForCurrentUri = false
@@ -914,11 +973,13 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         loadCurrentIfReady(forceReload = true)
     }
 
-    private fun pollMpvState() {
+    private fun pollMpvState(forceUiSync: Boolean = false) {
         if (!::mpv.isInitialized || !mpv.isReady || mpv.loadedUri == null) return
+        val cur = uiState.value
+        val uiNeedsTimeline = forceUiSync || cur.controlsVisible || cur.drawerOpen
         val pos = mpv.getPositionSec()
-        val dur = mpv.getDurationSec()
-        val cache = mpv.getCacheTimeSec()
+        val dur = if (cur.durationSec > 0.0 && !uiNeedsTimeline) cur.durationSec else mpv.getDurationSec()
+        val cache = if (uiNeedsTimeline) mpv.getCacheTimeSec() else cur.cacheSec
         val paused = mpv.isPaused()
         val buffering = mpv.isBuffering() || (!fileLoadedForCurrentUri && dur <= 0.0 && !hasLoadFailed)
 
@@ -946,7 +1007,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                         ?: app.historyStore.getResumePositionMs(currentUri?.toString().orEmpty(), (dur * 1000).toLong())
                     driveResumeOverrideMs = null
                     if (savedMs > 5_000L) {
-                        mpv.seekExact(savedMs / 1000.0)
+                        mpv.seekFast(savedMs / 1000.0)
                         showHud("Resumed at ${MediaFormat.formatDuration(savedMs)}")
                     }
                 }
@@ -1017,10 +1078,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             }
         }
 
-        val cur = uiState.value
-        val showPos = !isSeekingFromBar && cur.swipeSeekPreview == null
+        val showPos = uiNeedsTimeline && !isSeekingFromBar && cur.swipeSeekPreview == null
         val newPos = if (showPos) pos else cur.positionSec
-        val newDur = if (showPos) dur else cur.durationSec
+        val newDur = if (dur > 0.0 && cur.durationSec <= 0.0) dur else if (showPos) dur else cur.durationSec
         val newCache = if (showPos) cache else cur.cacheSec
         val changed = kotlin.math.abs(newPos - cur.positionSec) >= 0.2 ||
             kotlin.math.abs(newDur - cur.durationSec) >= 0.2 ||
@@ -1069,17 +1129,24 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     }
 
     private fun refreshTracksAndInfo() {
-        val audio = mpv.getTracks("audio")
-        val subs = mpv.getTracks("sub")
-        val chapters = mpv.getChapters()
-        val info = mpv.getFileInfo()
-        uiState.update {
-            it.copy(
-                audioTracks = audio,
-                subtitleTracks = subs,
-                chapters = chapters,
-                fileInfo = info,
-            )
+        if (!::mpv.isInitialized || !mpv.isReady) return
+        ioExec.execute {
+            if (isFinishing || isDestroyed || !mpv.isReady) return@execute
+            val audio = mpv.getTracks("audio")
+            val subs = mpv.getTracks("sub")
+            val chapters = mpv.getChapters()
+            val info = mpv.getFileInfo()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                uiState.update {
+                    it.copy(
+                        audioTracks = audio,
+                        subtitleTracks = subs,
+                        chapters = chapters,
+                        fileInfo = info,
+                    )
+                }
+            }
         }
     }
 
@@ -1176,8 +1243,13 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             hasLoadFailed = false
             driveRetried401 = false
             tracksLoadedForCurrentUri = false
+            if (pendingResumeHudMs > 5_000L) {
+                val ms = pendingResumeHudMs
+                pendingResumeHudMs = 0L
+                showHud("Resumed at ${MediaFormat.formatDuration(ms)}")
+            }
             uiState.update { it.copy(buffering = false, errorMessage = null) }
-            pollMpvState()
+            pollMpvState(forceUiSync = true)
         }
     }
 
@@ -1375,7 +1447,12 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
             userTouchedThisEpisode = true
             val next = !uiState.value.controlsVisible
             uiState.update { it.copy(controlsVisible = next) }
-            if (next) scheduleHide() else handler.removeCallbacks(hideRunnable)
+            if (next) {
+                pollMpvState(forceUiSync = true)
+                scheduleHide()
+            } else {
+                handler.removeCallbacks(hideRunnable)
+            }
         }
 
         override fun onTogglePause() {

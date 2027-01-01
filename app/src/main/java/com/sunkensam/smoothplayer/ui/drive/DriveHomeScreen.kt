@@ -2,7 +2,10 @@ package com.sunkensam.smoothplayer.ui.drive
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,7 +78,10 @@ import com.sunkensam.smoothplayer.data.drive.ShowTitleGroup
 import com.sunkensam.smoothplayer.data.drive.TmdbImages
 import com.sunkensam.smoothplayer.data.drive.TmdbEpisodeMeta
 import com.sunkensam.smoothplayer.data.drive.TmdbMatch
+import com.sunkensam.smoothplayer.ui.components.MultiSelectAction
+import com.sunkensam.smoothplayer.ui.components.MultiSelectFloatingBar
 import com.sunkensam.smoothplayer.ui.components.RoundIconAction
+import com.sunkensam.smoothplayer.ui.components.SelectionCheckBadge
 import com.sunkensam.smoothplayer.ui.components.SmoothChip
 import com.sunkensam.smoothplayer.ui.components.SmoothSideRail
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
@@ -455,12 +461,36 @@ fun DriveHomeScreen(
     downloadProgress: Float = 0f,
     episodeMeta: (groupKey: String, season: Int, episode: Int) -> TmdbEpisodeMeta? =
         { _, _, _ -> null },
+    onPlayDriveQueue: (fileIds: List<String>, title: String) -> Unit = { _, _ -> },
+    onRemoveContinueWatching: (fileIds: List<String>) -> Unit = {},
+    onMarkWatchedFiles: (fileIds: List<String>, watched: Boolean) -> Unit = { _, _ -> },
+    onDownloadFiles: (fileIds: List<String>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var sortName by rememberSaveable { mutableStateOf(DriveSort.AZ.name) }
     var branch by rememberSaveable { mutableStateOf("") }
+    var selectedCwFileIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedGroupKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val cwSelectionMode = selectedCwFileIds.isNotEmpty()
+    val groupSelectionMode = selectedGroupKeys.isNotEmpty()
+    val anySelectionMode = cwSelectionMode || groupSelectionMode
+
+    BackHandler(enabled = anySelectionMode) {
+        selectedCwFileIds = emptySet()
+        selectedGroupKeys = emptySet()
+    }
+
+    fun toggleCwSelect(fileId: String) {
+        selectedGroupKeys = emptySet()
+        selectedCwFileIds = if (fileId in selectedCwFileIds) selectedCwFileIds - fileId else selectedCwFileIds + fileId
+    }
+
+    fun toggleGroupSelect(groupKey: String) {
+        selectedCwFileIds = emptySet()
+        selectedGroupKeys = if (groupKey in selectedGroupKeys) selectedGroupKeys - groupKey else selectedGroupKeys + groupKey
+    }
     val sort = remember(sortName) {
         DriveSort.values().firstOrNull { it.name == sortName } ?: DriveSort.AZ
     }
@@ -575,7 +605,7 @@ fun DriveHomeScreen(
                     start = sidePad,
                     end = sidePad,
                     top = statusTop + 12.dp,
-                    bottom = if (branches.size > 1) 96.dp else SmoothDimens.Space2xl,
+                    bottom = if (branches.size > 1 || anySelectionMode) 108.dp else SmoothDimens.Space2xl,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(SmoothDimens.SpaceMd),
                 verticalArrangement = Arrangement.spacedBy(SmoothDimens.SpaceLg),
@@ -740,9 +770,13 @@ fun DriveHomeScreen(
                                     artworkUrl = TmdbImages.stillUrl(epMeta?.stillPath)
                                         ?: TmdbImages.backdropUrl(match?.backdropPath)
                                         ?: TmdbImages.posterUrl(match?.posterPath),
+                                    selectionMode = cwSelectionMode,
+                                    selected = entry.fileId in selectedCwFileIds,
                                     onClick = {
-                                        onPlayFile(entry.fileId, entry.title, entry.episodeLabel)
+                                        if (cwSelectionMode) toggleCwSelect(entry.fileId)
+                                        else onPlayFile(entry.fileId, entry.title, entry.episodeLabel)
                                     },
+                                    onLongClick = { toggleCwSelect(entry.fileId) },
                                 )
                             }
                         }
@@ -812,13 +846,19 @@ fun DriveHomeScreen(
                         match = match,
                         downloaded = fileIds.any { downloads[it]?.isDownloaded == true },
                         needsMatch = driveNeedsMatch(match),
-                        onClick = { onOpenGroup(group) },
+                        selectionMode = groupSelectionMode,
+                        selected = group.groupKey in selectedGroupKeys,
+                        onClick = {
+                            if (groupSelectionMode) toggleGroupSelect(group.groupKey)
+                            else onOpenGroup(group)
+                        },
+                        onLongClick = { toggleGroupSelect(group.groupKey) },
                     )
                 }
             }
         }
         }
-            if (branches.size > 1) {
+            if (branches.size > 1 && !anySelectionMode) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -842,6 +882,111 @@ fun DriveHomeScreen(
                         )
                     }
                 }
+            }
+            if (cwSelectionMode) {
+                val pickedCw = continueWatching.filter { it.fileId in selectedCwFileIds }
+                MultiSelectFloatingBar(
+                    visible = true,
+                    selectedCount = selectedCwFileIds.size,
+                    totalCount = continueWatching.size,
+                    onSelectAll = { selectedCwFileIds = continueWatching.map { it.fileId }.toSet() },
+                    onClearSelection = { selectedCwFileIds = emptySet() },
+                    actions = buildList {
+                        if (pickedCw.isNotEmpty()) {
+                            add(
+                                MultiSelectAction(
+                                    label = "Queue",
+                                    icon = SmoothIcons.Queue,
+                                    accent = true,
+                                    onClick = {
+                                        onPlayDriveQueue(
+                                            pickedCw.map { it.fileId },
+                                            pickedCw.first().title,
+                                        )
+                                        selectedCwFileIds = emptySet()
+                                    },
+                                ),
+                            )
+                            add(
+                                MultiSelectAction(
+                                    label = "Watched",
+                                    icon = SmoothIcons.CheckCircle,
+                                    onClick = {
+                                        onMarkWatchedFiles(pickedCw.map { it.fileId }, true)
+                                        selectedCwFileIds = emptySet()
+                                    },
+                                ),
+                            )
+                            add(
+                                MultiSelectAction(
+                                    label = "Remove",
+                                    icon = SmoothIcons.Delete,
+                                    destructive = true,
+                                    onClick = {
+                                        onRemoveContinueWatching(pickedCw.map { it.fileId })
+                                        selectedCwFileIds = emptySet()
+                                    },
+                                ),
+                            )
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            } else if (groupSelectionMode) {
+                val pickedGroups = visible.filter { it.groupKey in selectedGroupKeys }
+                val pickedFileIds = pickedGroups.flatMap { g ->
+                    when (g) {
+                        is ShowTitleGroup -> g.seasons.toSortedMap().values.flatten().map { it.primaryFileId }
+                        is MovieLibraryGroup -> g.fileIdsInPlayOrder
+                        else -> emptyList()
+                    }
+                }.distinct()
+                MultiSelectFloatingBar(
+                    visible = true,
+                    selectedCount = selectedGroupKeys.size,
+                    totalCount = visible.size,
+                    onSelectAll = { selectedGroupKeys = visible.map { it.groupKey }.toSet() },
+                    onClearSelection = { selectedGroupKeys = emptySet() },
+                    actions = buildList {
+                        if (pickedFileIds.isNotEmpty()) {
+                            add(
+                                MultiSelectAction(
+                                    label = "Queue",
+                                    icon = SmoothIcons.Queue,
+                                    accent = true,
+                                    onClick = {
+                                        val firstTitle = pickedGroups.firstOrNull()?.let {
+                                            driveDisplayTitle(it, matches[it.groupKey])
+                                        }.orEmpty()
+                                        onPlayDriveQueue(pickedFileIds, firstTitle)
+                                        selectedGroupKeys = emptySet()
+                                    },
+                                ),
+                            )
+                            add(
+                                MultiSelectAction(
+                                    label = "Download",
+                                    icon = SmoothIcons.Download,
+                                    onClick = {
+                                        onDownloadFiles(pickedFileIds)
+                                        selectedGroupKeys = emptySet()
+                                    },
+                                ),
+                            )
+                            add(
+                                MultiSelectAction(
+                                    label = "Watched",
+                                    icon = SmoothIcons.CheckCircle,
+                                    onClick = {
+                                        onMarkWatchedFiles(pickedFileIds, true)
+                                        selectedGroupKeys = emptySet()
+                                    },
+                                ),
+                            )
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
             }
         }
@@ -878,9 +1023,9 @@ private fun DriveHero(
                 .background(
                     Brush.horizontalGradient(
                         colorStops = arrayOf(
-                            0.0f to SmoothColors.GradientDark,
-                            0.55f to SmoothColors.GradientMid,
-                            0.9f to Color.Transparent,
+                            0.0f to SmoothColors.HomeBg.copy(alpha = 0.58f),
+                            0.50f to SmoothColors.HomeBg.copy(alpha = 0.24f),
+                            0.88f to Color.Transparent,
                         ),
                     ),
                 ),
@@ -892,8 +1037,8 @@ private fun DriveHero(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.0f to Color.Transparent,
-                            0.6f to SmoothColors.HomeBg.copy(alpha = 0.25f),
-                            1.0f to SmoothColors.HomeBg,
+                            0.58f to SmoothColors.HomeBg.copy(alpha = 0.14f),
+                            1.0f to SmoothColors.HomeBg.copy(alpha = 0.68f),
                         ),
                     ),
                 ),
@@ -1066,19 +1211,29 @@ private fun DriveHero(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContinueWatchingCard(
     entry: DriveHistoryEntry,
     episodeMeta: TmdbEpisodeMeta?,
     artworkUrl: String?,
     onClick: () -> Unit,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: () -> Unit = {},
 ) {
     val cardWidth = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 320.dp else 256.dp
     Column(
         modifier = Modifier
             .width(cardWidth)
-            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
-            .clickable(onClick = onClick),
+            .frostedGlass(
+                shape = RoundedCornerShape(SmoothDimens.CardRadius),
+                borderColor = if (selected) SmoothColors.Accent else null,
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         Box {
             TmdbArtwork(
@@ -1143,6 +1298,14 @@ private fun ContinueWatchingCard(
                     }
                 }
             }
+            if (selectionMode) {
+                SelectionCheckBadge(
+                    selected = selected,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp),
+                )
+            }
             if (entry.durationMs > 0L && !entry.finished) {
                 DriveProgressBar(
                     fraction = entry.progressFraction,
@@ -1153,6 +1316,7 @@ private fun ContinueWatchingCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PosterCard(
     group: LibraryTitleGroup,
@@ -1160,20 +1324,39 @@ private fun PosterCard(
     downloaded: Boolean,
     needsMatch: Boolean,
     onClick: () -> Unit,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: () -> Unit = {},
 ) {
     val title = driveDisplayTitle(group, match)
-    Column(modifier = Modifier.clickable(onClick = onClick)) {
+    Column(
+        modifier = Modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick,
+        ),
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius)),
+                .frostedGlass(
+                    shape = RoundedCornerShape(SmoothDimens.CardRadius),
+                    borderColor = if (selected) SmoothColors.Accent else null,
+                ),
         ) {
             TmdbArtwork(
                 url = TmdbImages.posterUrl(match?.posterPath),
                 title = title,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (selectionMode) {
+                SelectionCheckBadge(
+                    selected = selected,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp),
+                )
+            }
             if (downloaded) {
                 DriveBadge(
                     "Downloaded",

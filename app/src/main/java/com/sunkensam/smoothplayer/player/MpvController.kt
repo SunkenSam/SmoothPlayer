@@ -157,24 +157,41 @@ class MpvController(
             safeSetOption("force-window", "yes")
             safeSetOption("hwdec", settings.hwDecoder.mpvValue)
             safeSetOption("hwdec-codecs", "all")
-            safeSetOption("vd-lavc-threads", "0")
-            safeSetOption("framedrop", "vo")
+            safeSetOption("hwdec-extra-frames", "4")
+            // Cap SW decoder threads so Android SystemUI & Compose never starve during 4K/HDR playback
+            val lavcThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+            safeSetOption("vd-lavc-threads", lavcThreads.toString())
+            safeSetOption("vd-lavc-fast", "yes")
+            // Fast mobile GPU pipeline: disable heavy per-frame 4K HDR compute shaders & expensive scalers
+            // that saturate mobile GPUs and make the whole device (notification shade / controls) lag.
+            safeSetOption("hdr-compute-peak", "no")
+            safeSetOption("tone-mapping", "hable")
+            safeSetOption("scale", "bilinear")
+            safeSetOption("cscale", "bilinear")
+            safeSetOption("dscale", "bilinear")
+            safeSetOption("dither-depth", "no")
+            safeSetOption("correct-downscaling", "no")
+            safeSetOption("linear-downscaling", "no")
+            safeSetOption("sigmoid-upscaling", "no")
+            safeSetOption("deband", "no")
+            safeSetOption("interpolation", "no")
+            // Allow decoder+vo framedrop so 1.5x–2x+ speed on 4K/HDR stays silky smooth
+            safeSetOption("framedrop", "decoder+vo")
             safeSetOption("video-sync", "audio")
             safeSetOption("ao", "audiotrack")
             safeSetOption("volume-max", "200")
-            // Smooth 2x / variable-speed playback without AudioTrack pipeline reinit glitches
+            // Engage pitch correction automatically only when speed != 1.0 (zero CPU overhead at 1x)
             safeSetOption("audio-pitch-correction", "yes")
             safeSetOption("audio-buffer", "0.2")
             safeSetOption("audio-stream-silence", "yes")
-            safeSetOption("af", "scaletempo=stride=30:overlap=0.2:search=14")
-            // Generous forward cache + auto-reconnect for smooth Drive streaming at 1x–2x+
-            safeSetOption("cache", "yes")
-            safeSetOption("demuxer-max-bytes", "128MiB")
+            // Dynamic cache tuned per-source in loadMedia (instant open for local 4K files, deep cache for streams)
+            safeSetOption("cache", "auto")
+            safeSetOption("demuxer-max-bytes", "64MiB")
             safeSetOption("demuxer-max-back-bytes", "16MiB")
-            safeSetOption("cache-secs", "60")
-            safeSetOption("demuxer-readahead-secs", "30")
-            safeSetOption("cache-pause-initial", "yes")
-            safeSetOption("cache-pause-wait", "2")
+            safeSetOption("cache-secs", "45")
+            safeSetOption("demuxer-readahead-secs", "15")
+            safeSetOption("cache-pause-initial", "no")
+            safeSetOption("cache-pause-wait", "1")
             safeSetOption("network-timeout", "20")
             safeSetOption("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5")
             safeSetOption("sub-auto", "fuzzy")
@@ -305,6 +322,7 @@ class MpvController(
         headers: String? = null,
         sidecarSubPaths: List<String> = emptyList(),
         forceReload: Boolean = false,
+        startSec: Double = 0.0,
     ): Result<Unit> {
         if (!isReady) return Result.failure(IllegalStateException("Player not initialized"))
         val uriStr = uri.toString()
@@ -314,6 +332,25 @@ class MpvController(
         currentHeaders = headers
         pendingSidecars = sidecarSubPaths
         return try {
+            val isLocalSource = uri.scheme == "content" || uri.scheme == "file"
+            // Tune cache per source: local 4K files open immediately without a 128MiB buffer stall,
+            // while remote Drive/HTTP streams get generous readahead and pause-for-cache protection.
+            if (isLocalSource) {
+                MPVLib.setPropertyString("cache", "no")
+                MPVLib.setPropertyString("cache-pause-initial", "no")
+                MPVLib.setPropertyString("demuxer-readahead-secs", "2")
+                MPVLib.setPropertyString("demuxer-max-bytes", "32MiB")
+                MPVLib.setPropertyString("demuxer-max-back-bytes", "8MiB")
+            } else {
+                MPVLib.setPropertyString("cache", "yes")
+                MPVLib.setPropertyString("cache-pause-initial", "yes")
+                MPVLib.setPropertyString("cache-pause-wait", "2")
+                MPVLib.setPropertyString("demuxer-readahead-secs", "30")
+                MPVLib.setPropertyString("demuxer-max-bytes", "96MiB")
+                MPVLib.setPropertyString("demuxer-max-back-bytes", "16MiB")
+            }
+            // Seek directly at demuxer open when resuming so large 4K files never stall on a black frame
+            MPVLib.setPropertyString("start", if (startSec > 5.0) "+${String.format(java.util.Locale.US, "%.2f", startSec)}" else "none")
             // Always clear previous HTTP headers so Drive Bearer tokens never leak to non-Drive URLs
             MPVLib.setPropertyString("http-header-fields", headers.orEmpty())
             val oldPfd = pfd
@@ -418,6 +455,13 @@ class MpvController(
         } catch (_: Exception) {}
     }
 
+    fun seekFast(targetSec: Double) {
+        if (!isReady) return
+        try {
+            MPVLib.command(arrayOf("seek", targetSec.coerceAtLeast(0.0).toString(), "absolute+keyframes"))
+        } catch (_: Exception) {}
+    }
+
     fun seekExact(targetSec: Double) {
         if (!isReady) return
         try {
@@ -426,6 +470,7 @@ class MpvController(
     }
 
     fun setAspectMode(mode: AspectMode) {
+        currentAspectMode = mode
         if (!isReady) return
         try {
             when (mode) {

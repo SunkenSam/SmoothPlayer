@@ -1,6 +1,7 @@
 package com.sunkensam.smoothplayer.ui.home
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +58,9 @@ import com.sunkensam.smoothplayer.data.MediaItem
 import com.sunkensam.smoothplayer.ui.components.BitmapOrPlaceholder
 import com.sunkensam.smoothplayer.ui.components.MediaActionBottomSheet
 import com.sunkensam.smoothplayer.ui.components.MediaDetailsBottomSheet
+import com.sunkensam.smoothplayer.ui.components.MultiSelectAction
+import com.sunkensam.smoothplayer.ui.components.MultiSelectFloatingBar
+import com.sunkensam.smoothplayer.ui.components.SelectionCheckBadge
 import com.sunkensam.smoothplayer.ui.components.NotificationCenterBottomSheet
 import com.sunkensam.smoothplayer.ui.components.OpenStreamBottomSheet
 import com.sunkensam.smoothplayer.ui.components.RoundIconAction
@@ -79,6 +83,9 @@ fun HomeScreen(
     onRequestPermission: () -> Unit,
     onShareItem: (MediaItem) -> Unit,
     onDeleteItem: (MediaItem) -> Unit,
+    onDeleteItems: (List<MediaItem>) -> Unit = {},
+    onPlayLocalQueue: (List<MediaItem>) -> Unit = {},
+    onPlayHistoryQueue: (List<HistoryEntry>) -> Unit = {},
     // Downloaded Drive clubs on Your Library play through the Drive
     // player path (local file preferred, so offline).
     onPlayDriveFile: (fileId: String, title: String, episodeLabel: String, queueFileIds: List<String>) -> Unit =
@@ -99,6 +106,31 @@ fun HomeScreen(
     var showStreamSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showBellSheet by remember { mutableStateOf(false) }
+    var selectedMediaUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedFolderKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val mediaSelectionMode = selectedMediaUris.isNotEmpty()
+    val folderSelectionMode = selectedFolderKeys.isNotEmpty()
+
+    LaunchedEffect(state.selectedTab, state.folderFilter) {
+        selectedMediaUris = emptySet()
+        selectedFolderKeys = emptySet()
+    }
+
+    BackHandler(enabled = mediaSelectionMode || folderSelectionMode) {
+        selectedMediaUris = emptySet()
+        selectedFolderKeys = emptySet()
+    }
+
+    fun toggleMediaSelect(uri: String) {
+        selectedFolderKeys = emptySet()
+        selectedMediaUris = if (uri in selectedMediaUris) selectedMediaUris - uri else selectedMediaUris + uri
+    }
+
+    fun toggleFolderSelect(key: String) {
+        selectedMediaUris = emptySet()
+        selectedFolderKeys = if (key in selectedFolderKeys) selectedFolderKeys - key else selectedFolderKeys + key
+    }
 
     val openActionSheet: (MediaItem) -> Unit = { item ->
         actionItem = item
@@ -287,6 +319,9 @@ fun HomeScreen(
                     onOpenDriveGroup = onOpenDriveGroup,
                     onDetails = { detailsItem = it },
                     onMore = openActionSheet,
+                    onDeleteItems = onDeleteItems,
+                    onPlayLocalQueue = onPlayLocalQueue,
+                    onPlayHistoryQueue = onPlayHistoryQueue,
                     onRequestPermission = onRequestPermission,
                     onOpenFile = onOpenFile,
                     onOpenStream = { showStreamSheet = true },
@@ -302,6 +337,7 @@ fun HomeScreen(
                         if (matched != null) openActionSheet(matched)
                         else onPlayHistory(entry, false)
                     },
+                    onPlayHistoryQueue = onPlayHistoryQueue,
                     onOpenStream = { showStreamSheet = true },
                 )
             } else {
@@ -312,7 +348,7 @@ fun HomeScreen(
                     .navigationBarsPadding(),
                 contentPadding = PaddingValues(
                     top = statusBarTop + 12.dp,
-                    bottom = 36.dp,
+                    bottom = if (mediaSelectionMode || folderSelectionMode) 108.dp else 36.dp,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -425,7 +461,13 @@ fun HomeScreen(
                             FolderCard(
                                 folder = folder,
                                 viewModel = viewModel,
-                                onClick = { viewModel.openFolder(folder.key) },
+                                selectionMode = folderSelectionMode,
+                                selected = folder.key in selectedFolderKeys,
+                                onClick = {
+                                    if (folderSelectionMode) toggleFolderSelect(folder.key)
+                                    else viewModel.openFolder(folder.key)
+                                },
+                                onLongClick = { toggleFolderSelect(folder.key) },
                                 modifier = Modifier.padding(
                                     start = if (idx % columns == 0) sidePad else 0.dp,
                                     end = if (idx % columns == columns - 1) sidePad else 0.dp,
@@ -451,7 +493,13 @@ fun HomeScreen(
                                 item = item,
                                 history = historyMap[item.uriString],
                                 viewModel = viewModel,
-                                onClick = { onPlayItem(item, false) },
+                                selectionMode = mediaSelectionMode,
+                                selected = item.uriString in selectedMediaUris,
+                                onClick = {
+                                    if (mediaSelectionMode) toggleMediaSelect(item.uriString)
+                                    else onPlayItem(item, false)
+                                },
+                                onLongClick = { toggleMediaSelect(item.uriString) },
                                 onMore = { openActionSheet(item) },
                                 modifier = Modifier.padding(
                                     start = if (idx % columns == 0) sidePad else 0.dp,
@@ -488,7 +536,13 @@ fun HomeScreen(
                                 history = historyMap[item.uriString],
                                 isWatchLater = item.uriString in state.watchLater,
                                 viewModel = viewModel,
-                                onClick = { onPlayItem(item, false) },
+                                selectionMode = mediaSelectionMode,
+                                selected = item.uriString in selectedMediaUris,
+                                onClick = {
+                                    if (mediaSelectionMode) toggleMediaSelect(item.uriString)
+                                    else onPlayItem(item, false)
+                                },
+                                onLongClick = { toggleMediaSelect(item.uriString) },
                                 onMore = { openActionSheet(item) },
                                 modifier = Modifier.padding(
                                     start = if (idx % columns == 0) sidePad else 0.dp,
@@ -499,6 +553,102 @@ fun HomeScreen(
                     }
                 }
             }
+                if (folderSelectionMode) {
+                    val pickedItems = allItems.filter {
+                        it.folder.ifBlank { "Internal Storage" } in selectedFolderKeys
+                    }
+                    MultiSelectFloatingBar(
+                        visible = true,
+                        selectedCount = selectedFolderKeys.size,
+                        totalCount = filteredFolders.size,
+                        onSelectAll = { selectedFolderKeys = filteredFolders.map { it.key }.toSet() },
+                        onClearSelection = { selectedFolderKeys = emptySet() },
+                        actions = listOfNotNull(
+                            if (pickedItems.isNotEmpty()) {
+                                MultiSelectAction(
+                                    label = "Play All",
+                                    icon = SmoothIcons.Queue,
+                                    accent = true,
+                                    onClick = {
+                                        onPlayLocalQueue(pickedItems)
+                                        selectedFolderKeys = emptySet()
+                                    },
+                                )
+                            } else null,
+                            if (pickedItems.isNotEmpty()) {
+                                MultiSelectAction(
+                                    label = "Delete",
+                                    icon = SmoothIcons.Delete,
+                                    destructive = true,
+                                    onClick = {
+                                        onDeleteItems(pickedItems)
+                                        selectedFolderKeys = emptySet()
+                                    },
+                                )
+                            } else null,
+                        ),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                } else if (mediaSelectionMode) {
+                    val pickedItems = activeItems.filter { it.uriString in selectedMediaUris }
+                    val isAudioOnlyTab = state.selectedTab == HomeTab.AUDIO && state.folderFilter == null
+                    MultiSelectFloatingBar(
+                        visible = true,
+                        selectedCount = selectedMediaUris.size,
+                        totalCount = activeItems.size,
+                        onSelectAll = { selectedMediaUris = activeItems.map { it.uriString }.toSet() },
+                        onClearSelection = { selectedMediaUris = emptySet() },
+                        actions = buildList {
+                            if (pickedItems.isNotEmpty()) {
+                                add(
+                                    MultiSelectAction(
+                                        label = "Queue",
+                                        icon = SmoothIcons.Queue,
+                                        accent = true,
+                                        onClick = {
+                                            onPlayLocalQueue(pickedItems)
+                                            selectedMediaUris = emptySet()
+                                        },
+                                    ),
+                                )
+                                add(
+                                    MultiSelectAction(
+                                        label = "Watchlist",
+                                        icon = SmoothIcons.Bookmark,
+                                        onClick = {
+                                            viewModel.addToWatchLaterBatch(pickedItems.map { it.uriString })
+                                            selectedMediaUris = emptySet()
+                                        },
+                                    ),
+                                )
+                                if (!isAudioOnlyTab) {
+                                    add(
+                                        MultiSelectAction(
+                                            label = "Watched",
+                                            icon = SmoothIcons.CheckCircle,
+                                            onClick = {
+                                                viewModel.markWatchedBatch(pickedItems.map { it.uriString })
+                                                selectedMediaUris = emptySet()
+                                            },
+                                        ),
+                                    )
+                                }
+                                add(
+                                    MultiSelectAction(
+                                        label = "Delete",
+                                        icon = SmoothIcons.Delete,
+                                        destructive = true,
+                                        onClick = {
+                                            onDeleteItems(pickedItems)
+                                            selectedMediaUris = emptySet()
+                                        },
+                                    ),
+                                )
+                            }
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
             }
             }
         }
@@ -617,6 +767,9 @@ private fun MediaCard(
     onClick: () -> Unit,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: () -> Unit = onMore,
 ) {
     var thumb by remember(item.uriString) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(item.uriString) {
@@ -624,10 +777,13 @@ private fun MediaCard(
     }
     Column(
         modifier = modifier
-            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
+            .frostedGlass(
+                shape = RoundedCornerShape(SmoothDimens.CardRadius),
+                borderColor = if (selected) SmoothColors.Accent else null,
+            )
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = onMore,
+                onLongClick = onLongClick,
             ),
     ) {
         Box(
@@ -640,7 +796,14 @@ private fun MediaCard(
                 fallbackIcon = if (item.isVideo) SmoothIcons.Video else SmoothIcons.Audio,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (isWatchLater) {
+            if (selectionMode) {
+                SelectionCheckBadge(
+                    selected = selected,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp),
+                )
+            } else if (isWatchLater) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -744,12 +907,16 @@ private fun MediaCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderCard(
     folder: FolderSummary,
     viewModel: HomeViewModel,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: () -> Unit = {},
 ) {
     var thumb by remember(folder.previewItem?.uriString) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(folder.previewItem?.uriString) {
@@ -758,8 +925,14 @@ private fun FolderCard(
     }
     Column(
         modifier = modifier
-            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
-            .clickable(onClick = onClick),
+            .frostedGlass(
+                shape = RoundedCornerShape(SmoothDimens.CardRadius),
+                borderColor = if (selected) SmoothColors.Accent else null,
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         Box(
             modifier = Modifier
@@ -772,6 +945,14 @@ private fun FolderCard(
                     .fillMaxSize()
                     .background(SmoothColors.OverlayDim),
             )
+            if (selectionMode) {
+                SelectionCheckBadge(
+                    selected = selected,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp),
+                )
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -816,17 +997,27 @@ private fun CompactAudioRow(
     onClick: () -> Unit,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: () -> Unit = onMore,
 ) {
     var thumb by remember(item.uriString) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(item.uriString) { thumb = viewModel.loadCardThumb(item) }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .frostedGlass(RoundedCornerShape(SmoothDimens.CardRadius))
-            .combinedClickable(onClick = onClick, onLongClick = onMore)
+            .frostedGlass(
+                shape = RoundedCornerShape(SmoothDimens.CardRadius),
+                borderColor = if (selected) SmoothColors.Accent else null,
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selectionMode) {
+            SelectionCheckBadge(selected = selected)
+            Spacer(Modifier.width(10.dp))
+        }
         Box(
             modifier = Modifier
                 .size(48.dp)

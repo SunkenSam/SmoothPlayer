@@ -256,6 +256,24 @@ class HistoryStore(context: Context) {
     }
 
     @Synchronized
+    fun removeEntries(uris: Collection<String>) {
+        if (uris.isEmpty()) return
+        val toRemove = uris.toSet()
+        val updated = _entries.value.filterNot { it.uri in toRemove }
+        saveEntriesInternal(updated)
+        _entries.value = updated
+        toRemove.forEach { watchStateStore?.markDeleted(it) }
+    }
+
+    @Synchronized
+    fun addWatchLaterAll(uris: Collection<String>) {
+        if (uris.isEmpty()) return
+        val next = _watchLater.value.toMutableSet().apply { addAll(uris) }
+        prefs.edit().putStringSet(KEY_WATCH_LATER, next).apply()
+        _watchLater.value = next
+    }
+
+    @Synchronized
     fun clearHistory() {
         val previous = _entries.value
         saveEntriesInternal(emptyList())

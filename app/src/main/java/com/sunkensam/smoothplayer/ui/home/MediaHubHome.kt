@@ -2,9 +2,12 @@ package com.sunkensam.smoothplayer.ui.home
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -71,6 +75,10 @@ import com.sunkensam.smoothplayer.data.drive.TmdbImages
 import com.sunkensam.smoothplayer.data.drive.clubDownloads
 import com.sunkensam.smoothplayer.data.drive.downloadMetaByFileId
 import com.sunkensam.smoothplayer.ui.components.BitmapOrPlaceholder
+import com.sunkensam.smoothplayer.ui.components.MultiSelectAction
+import com.sunkensam.smoothplayer.ui.components.MultiSelectFloatingBar
+import com.sunkensam.smoothplayer.ui.components.SelectionCheckBadge
+import com.sunkensam.smoothplayer.ui.components.SmoothSheetContainer
 import com.sunkensam.smoothplayer.ui.drive.TmdbArtwork
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
@@ -133,6 +141,9 @@ internal fun MediaHubHome(
     onOpenDriveGroup: (String) -> Unit,
     onDetails: (MediaItem) -> Unit,
     onMore: (MediaItem) -> Unit,
+    onDeleteItems: (List<MediaItem>) -> Unit = {},
+    onPlayLocalQueue: (List<MediaItem>) -> Unit = {},
+    onPlayHistoryQueue: (List<HistoryEntry>) -> Unit = {},
     onRequestPermission: () -> Unit,
     onOpenFile: () -> Unit,
     onOpenStream: () -> Unit,
@@ -144,6 +155,28 @@ internal fun MediaHubHome(
     var panelOpen by rememberSaveable { mutableStateOf(true) }
     var recentUnwatched by rememberSaveable { mutableStateOf(false) }
     var selectedHeroUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeClubFlyout by remember { mutableStateOf<DownloadClub?>(null) }
+    var selectedLibKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedCwUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val libSelectionMode = selectedLibKeys.isNotEmpty()
+    val cwSelectionMode = selectedCwUris.isNotEmpty()
+    val anySelectionMode = libSelectionMode || cwSelectionMode
+
+    BackHandler(enabled = anySelectionMode) {
+        selectedLibKeys = emptySet()
+        selectedCwUris = emptySet()
+    }
+
+    fun toggleLibSelect(key: String) {
+        selectedCwUris = emptySet()
+        selectedLibKeys = if (key in selectedLibKeys) selectedLibKeys - key else selectedLibKeys + key
+    }
+
+    fun toggleCwSelect(uri: String) {
+        selectedLibKeys = emptySet()
+        selectedCwUris = if (uri in selectedCwUris) selectedCwUris - uri else selectedCwUris + uri
+    }
 
     // Downloaded clubs (same join/backfill the old Home section used).
     val context = LocalContext.current
@@ -262,6 +295,14 @@ internal fun MediaHubHome(
             next.episodeLabel.orEmpty(),
             club.items.map { it.record.fileId },
         )
+    }
+
+    fun openOrPlayClub(club: DownloadClub) {
+        if (!club.isMovie || club.items.size > 1) {
+            activeClubFlyout = club
+        } else {
+            playClub(club)
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -397,6 +438,7 @@ internal fun MediaHubHome(
 
         @Composable
         fun LibCard(entry: LibEntry, modifier: Modifier = Modifier) {
+            val isSelected = entry.key in selectedLibKeys
             MediaHubLibCard(
                 entry = entry,
                 history = when (entry) {
@@ -405,26 +447,34 @@ internal fun MediaHubHome(
                     is LibEntry.Club -> null
                 },
                 isWatchLater = entry is LibEntry.Local && entry.item.uriString in state.watchLater,
+                selectionMode = libSelectionMode,
+                isSelected = isSelected,
                 viewModel = viewModel,
                 modifier = modifier,
                 onClick = {
-                    when (entry) {
-                        is LibEntry.Local -> onPlayItem(entry.item, false)
-                        is LibEntry.Club -> playClub(entry.club)
-                        is LibEntry.DriveHist -> onPlayHistory(entry.entry, false)
+                    if (libSelectionMode) {
+                        toggleLibSelect(entry.key)
+                    } else {
+                        when (entry) {
+                            is LibEntry.Local -> onPlayItem(entry.item, false)
+                            is LibEntry.Club -> openOrPlayClub(entry.club)
+                            is LibEntry.DriveHist -> onPlayHistory(entry.entry, false)
+                        }
                     }
                 },
+                onLongClick = { toggleLibSelect(entry.key) },
                 onMore = {
-                    when (entry) {
-                        is LibEntry.Local -> onMore(entry.item)
-                        is LibEntry.Club -> {
-                            val gk = entry.club.items.firstOrNull()?.record?.groupKey.orEmpty()
-                            if (gk.isNotBlank()) onOpenDriveGroup(gk) else playClub(entry.club)
-                        }
-                        is LibEntry.DriveHist -> {
-                            val gk = entry.art?.groupKey.orEmpty()
-                            if (gk.isNotBlank()) onOpenDriveGroup(gk)
-                            else onPlayHistory(entry.entry, false)
+                    if (libSelectionMode) {
+                        toggleLibSelect(entry.key)
+                    } else {
+                        when (entry) {
+                            is LibEntry.Local -> onMore(entry.item)
+                            is LibEntry.Club -> openOrPlayClub(entry.club)
+                            is LibEntry.DriveHist -> {
+                                val gk = entry.art?.groupKey.orEmpty()
+                                if (gk.isNotBlank()) onOpenDriveGroup(gk)
+                                else onPlayHistory(entry.entry, false)
+                            }
                         }
                     }
                 },
@@ -433,6 +483,7 @@ internal fun MediaHubHome(
 
         @Composable
         fun LibListRow(entry: LibEntry, modifier: Modifier = Modifier) {
+            val isSelected = entry.key in selectedLibKeys
             MediaHubLibCard(
                 entry = entry,
                 history = when (entry) {
@@ -441,27 +492,35 @@ internal fun MediaHubHome(
                     is LibEntry.Club -> null
                 },
                 isWatchLater = entry is LibEntry.Local && entry.item.uriString in state.watchLater,
+                selectionMode = libSelectionMode,
+                isSelected = isSelected,
                 viewModel = viewModel,
                 modifier = modifier,
                 listMode = true,
                 onClick = {
-                    when (entry) {
-                        is LibEntry.Local -> onPlayItem(entry.item, false)
-                        is LibEntry.Club -> playClub(entry.club)
-                        is LibEntry.DriveHist -> onPlayHistory(entry.entry, false)
+                    if (libSelectionMode) {
+                        toggleLibSelect(entry.key)
+                    } else {
+                        when (entry) {
+                            is LibEntry.Local -> onPlayItem(entry.item, false)
+                            is LibEntry.Club -> openOrPlayClub(entry.club)
+                            is LibEntry.DriveHist -> onPlayHistory(entry.entry, false)
+                        }
                     }
                 },
+                onLongClick = { toggleLibSelect(entry.key) },
                 onMore = {
-                    when (entry) {
-                        is LibEntry.Local -> onMore(entry.item)
-                        is LibEntry.Club -> {
-                            val gk = entry.club.items.firstOrNull()?.record?.groupKey.orEmpty()
-                            if (gk.isNotBlank()) onOpenDriveGroup(gk) else playClub(entry.club)
-                        }
-                        is LibEntry.DriveHist -> {
-                            val gk = entry.art?.groupKey.orEmpty()
-                            if (gk.isNotBlank()) onOpenDriveGroup(gk)
-                            else onPlayHistory(entry.entry, false)
+                    if (libSelectionMode) {
+                        toggleLibSelect(entry.key)
+                    } else {
+                        when (entry) {
+                            is LibEntry.Local -> onMore(entry.item)
+                            is LibEntry.Club -> openOrPlayClub(entry.club)
+                            is LibEntry.DriveHist -> {
+                                val gk = entry.art?.groupKey.orEmpty()
+                                if (gk.isNotBlank()) onOpenDriveGroup(gk)
+                                else onPlayHistory(entry.entry, false)
+                            }
                         }
                     }
                 },
@@ -489,75 +548,40 @@ internal fun MediaHubHome(
                 onRecentTab = { recentUnwatched = it },
                 viewModel = viewModel,
                 onCollapse = { panelOpen = false },
+                cwSelectionMode = cwSelectionMode,
+                selectedCwUris = selectedCwUris,
+                onToggleCwSelect = { toggleCwSelect(it.uri) },
                 onSelectHero = { selectedHeroUri = it.uri },
                 onPlayHistory = { onPlayHistory(it, false) },
-                onPlayClub = { playClub(it) },
+                onPlayClub = { openOrPlayClub(it) },
                 onPlayItem = { onPlayItem(it, false) },
                 onDetails = onDetails,
                 onOpenDriveGroup = onOpenDriveGroup,
             )
         }
 
-        Column(modifier = Modifier.fillMaxSize()) {
-            Text(
-                "Home",
-                fontSize = 20.sp,
-                lineHeight = 24.sp,
-                fontWeight = FontWeight.Bold,
-                color = SmoothColors.TextMain,
-                modifier = Modifier.padding(start = 20.dp, top = statusTop + 10.dp, bottom = 12.dp),
-            )
-            if (wide) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        contentPadding = PaddingValues(bottom = 96.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        if (showHero && heroEntry != null) {
-                            item(key = "hero") { Hero() }
-                        }
-                        item(key = "lib_header") {
-                            Spacer(Modifier.height(if (showHero && heroEntry != null) 8.dp else 0.dp))
-                            LibraryHeader()
-                        }
-                        libraryItems(
-                            library = library,
-                            gridMode = gridMode,
-                            columns = columns,
-                            hasPermission = state.hasPermission,
-                            isScanning = state.isScanning,
-                            dock = dock,
-                            query = query,
-                            onRequestPermission = onRequestPermission,
-                            onOpenFile = onOpenFile,
-                            onOpenStream = onOpenStream,
-                            card = { e, m -> LibCard(e, m) },
-                            listCard = { e, m -> LibListRow(e, m) },
-                        )
-                    }
-                    if (panelOpen) {
-                        Column(
-                            modifier = Modifier
-                                .width(panelWidth)
-                                .fillMaxHeight()
-                                .verticalScroll(rememberScrollState())
-                                .padding(bottom = 96.dp),
-                        ) { Panel() }
-                    }
-                }
-            } else {
+        if (wide) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
                 LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    contentPadding = PaddingValues(top = statusTop + 10.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
+                    item(key = "home_title") {
+                        Text(
+                            "Home",
+                            fontSize = 20.sp,
+                            lineHeight = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SmoothColors.TextMain,
+                            modifier = Modifier.padding(bottom = 2.dp),
+                        )
+                    }
                     if (showHero && heroEntry != null) {
                         item(key = "hero") { Hero() }
                     }
@@ -577,79 +601,272 @@ internal fun MediaHubHome(
                         onOpenFile = onOpenFile,
                         onOpenStream = onOpenStream,
                         card = { e, m -> LibCard(e, m) },
-                            listCard = { e, m -> LibListRow(e, m) },
+                        listCard = { e, m -> LibListRow(e, m) },
                     )
-                    if (panelOpen) {
-                        item(key = "panel") {
-                            Spacer(Modifier.height(8.dp))
-                            Panel()
-                        }
+                }
+                if (panelOpen) {
+                    Column(
+                        modifier = Modifier
+                            .width(panelWidth)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(top = statusTop + 46.dp, bottom = 96.dp),
+                    ) { Panel() }
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = statusTop + 10.dp,
+                    bottom = 96.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                item(key = "home_title") {
+                    Text(
+                        "Home",
+                        fontSize = 20.sp,
+                        lineHeight = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SmoothColors.TextMain,
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    )
+                }
+                if (showHero && heroEntry != null) {
+                    item(key = "hero") { Hero() }
+                }
+                item(key = "lib_header") {
+                    Spacer(Modifier.height(if (showHero && heroEntry != null) 8.dp else 0.dp))
+                    LibraryHeader()
+                }
+                libraryItems(
+                    library = library,
+                    gridMode = gridMode,
+                    columns = columns,
+                    hasPermission = state.hasPermission,
+                    isScanning = state.isScanning,
+                    dock = dock,
+                    query = query,
+                    onRequestPermission = onRequestPermission,
+                    onOpenFile = onOpenFile,
+                    onOpenStream = onOpenStream,
+                    card = { e, m -> LibCard(e, m) },
+                    listCard = { e, m -> LibListRow(e, m) },
+                )
+                if (panelOpen) {
+                    item(key = "panel") {
+                        Spacer(Modifier.height(8.dp))
+                        Panel()
                     }
                 }
             }
         }
 
-        // Collapsed: floating frosted right-edge MENUS tab.
-        if (!panelOpen) {
-            Column(
+        // Bottom-center floating filter pill bar + separate permanent side-rail toggle circle button
+        if (!anySelectionMode) {
+            Row(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .frostedGlass(
-                        shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
-                        elevated = true,
-                    )
-                    .clickable { panelOpen = true }
-                    .padding(horizontal = 9.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(SmoothIcons.PanelRight, "Open menus", tint = SmoothColors.Accent, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.height(8.dp))
-                "MENUS".forEach { ch ->
-                    Text(
-                        ch.toString(),
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SmoothColors.TextMain,
+                Row(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .frostedGlass(shape = CircleShape, elevated = true)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    DockFilter.entries.forEach { f ->
+                        val active = dock == f
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) SmoothColors.Accent else Color.Transparent)
+                                .clickable { dockName = f.name }
+                                .padding(
+                                    horizontal = if (width >= 640.dp) 18.dp else 13.dp,
+                                    vertical = 9.dp,
+                                ),
+                        ) {
+                            Text(
+                                if (width < 420.dp && f == DockFilter.OFFLINE) "Offline"
+                                else if (width < 420.dp && f == DockFilter.LOCAL) "Local"
+                                else f.label,
+                                fontSize = if (width >= 640.dp) 13.sp else 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) SmoothColors.OnAccent else SmoothColors.TextSecondary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                // Permanent separate circular side-rail toggle button
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .frostedGlass(
+                            shape = CircleShape,
+                            elevated = true,
+                            accent = panelOpen,
+                            borderColor = if (panelOpen) SmoothColors.AccentBorder else null,
+                        )
+                        .clickable { panelOpen = !panelOpen },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = SmoothIcons.PanelRight,
+                        contentDescription = if (panelOpen) "Close side rail" else "Open side rail",
+                        tint = if (panelOpen) SmoothColors.AccentBright else SmoothColors.TextMain,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
         }
 
-        // Floating frosted filter dock (scroll-safe on narrow phones).
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 16.dp)
-                .frostedGlass(shape = CircleShape, elevated = true)
-                .horizontalScroll(rememberScrollState())
-                .padding(5.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            DockFilter.entries.forEach { f ->
-                val active = dock == f
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (active) SmoothColors.Accent else Color.Transparent)
-                        .clickable { dockName = f.name }
-                        .padding(
-                            horizontal = if (width >= 640.dp) 18.dp else 13.dp,
-                            vertical = 9.dp,
+        // Smart contextual multi-select bar for Home Library or Continue Watching
+        MultiSelectFloatingBar(
+            visible = libSelectionMode,
+            selectedCount = selectedLibKeys.size,
+            totalCount = library.size,
+            onSelectAll = { selectedLibKeys = library.map { it.key }.toSet() },
+            onClearSelection = { selectedLibKeys = emptySet() },
+            actions = remember(selectedLibKeys, library) {
+                val chosen = library.filter { it.key in selectedLibKeys }
+                val localChosen = chosen.filterIsInstance<LibEntry.Local>().map { it.item }
+                val clubChosen = chosen.filterIsInstance<LibEntry.Club>().map { it.club }
+                val driveHistChosen = chosen.filterIsInstance<LibEntry.DriveHist>().map { it.entry }
+                buildList {
+                    add(
+                        MultiSelectAction(
+                            label = "Queue",
+                            icon = SmoothIcons.Queue,
+                            accent = true,
+                            onClick = {
+                                when {
+                                    localChosen.isNotEmpty() -> onPlayLocalQueue(localChosen)
+                                    clubChosen.isNotEmpty() -> {
+                                        val allIds = clubChosen.flatMap { c -> c.items.map { it.record.fileId } }
+                                        val firstClub = clubChosen.first()
+                                        val firstItem = firstClub.items.firstOrNull()
+                                        if (firstItem != null && allIds.isNotEmpty()) {
+                                            onPlayDriveFile(firstItem.record.fileId, firstClub.title, firstItem.episodeLabel.orEmpty(), allIds)
+                                        }
+                                    }
+                                    driveHistChosen.isNotEmpty() -> onPlayHistoryQueue(driveHistChosen)
+                                }
+                                selectedLibKeys = emptySet()
+                            },
                         ),
-                ) {
-                    Text(
-                        if (width < 420.dp && f == DockFilter.OFFLINE) "Offline"
-                        else if (width < 420.dp && f == DockFilter.LOCAL) "Local"
-                        else f.label,
-                        fontSize = if (width >= 640.dp) 13.sp else 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (active) SmoothColors.OnAccent else SmoothColors.TextSecondary,
-                        maxLines = 1,
                     )
+                    if (localChosen.isNotEmpty() || driveHistChosen.isNotEmpty()) {
+                        add(
+                            MultiSelectAction(
+                                label = "Watchlist",
+                                icon = SmoothIcons.BookmarkFilled,
+                                onClick = {
+                                    val uris = localChosen.map { it.uriString } + driveHistChosen.map { it.uri }
+                                    viewModel.addToWatchLaterBatch(uris)
+                                    selectedLibKeys = emptySet()
+                                },
+                            ),
+                        )
+                    }
+                    if (localChosen.isNotEmpty() || clubChosen.isNotEmpty()) {
+                        add(
+                            MultiSelectAction(
+                                label = "Delete",
+                                icon = SmoothIcons.Delete,
+                                destructive = true,
+                                onClick = {
+                                    if (localChosen.isNotEmpty()) onDeleteItems(localChosen)
+                                    if (clubChosen.isNotEmpty()) {
+                                        val ids = clubChosen.flatMap { c -> c.items.map { it.record.fileId } }
+                                        graph.downloads.deleteMany(ids)
+                                    }
+                                    selectedLibKeys = emptySet()
+                                },
+                            ),
+                        )
+                    }
                 }
-            }
+            },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+
+        MultiSelectFloatingBar(
+            visible = cwSelectionMode,
+            selectedCount = selectedCwUris.size,
+            totalCount = cwEntries.size,
+            onSelectAll = { selectedCwUris = cwEntries.map { it.uri }.toSet() },
+            onClearSelection = { selectedCwUris = emptySet() },
+            actions = remember(selectedCwUris, cwEntries) {
+                val chosen = cwEntries.filter { it.uri in selectedCwUris }
+                listOf(
+                    MultiSelectAction(
+                        label = "Queue",
+                        icon = SmoothIcons.Queue,
+                        accent = true,
+                        onClick = {
+                            onPlayHistoryQueue(chosen)
+                            selectedCwUris = emptySet()
+                        },
+                    ),
+                    MultiSelectAction(
+                        label = "Watchlist",
+                        icon = SmoothIcons.BookmarkFilled,
+                        onClick = {
+                            viewModel.addToWatchLaterBatch(selectedCwUris)
+                            selectedCwUris = emptySet()
+                        },
+                    ),
+                    MultiSelectAction(
+                        label = "Remove",
+                        icon = SmoothIcons.Delete,
+                        destructive = true,
+                        onClick = {
+                            viewModel.removeFromHistoryBatch(selectedCwUris)
+                            selectedCwUris = emptySet()
+                        },
+                    ),
+                )
+            },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+
+        // Item 4: Dynamic, scrollable Downloaded Episodes flyout sheet (styled like Settings modal)
+        activeClubFlyout?.let { club ->
+            DownloadedEpisodesFlyoutSheet(
+                club = club,
+                historyByDriveId = historyByDriveId,
+                driveArt = driveArt,
+                onPlayEpisode = { item ->
+                    activeClubFlyout = null
+                    onPlayDriveFile(
+                        item.record.fileId,
+                        club.title,
+                        item.episodeLabel.orEmpty(),
+                        club.items.map { it.record.fileId },
+                    )
+                },
+                onPlayNext = {
+                    activeClubFlyout = null
+                    playClub(club)
+                },
+                onOpenSeriesPage = club.items.firstOrNull()?.record?.groupKey?.takeIf { it.isNotBlank() }?.let { gk ->
+                    {
+                        activeClubFlyout = null
+                        onOpenDriveGroup(gk)
+                    }
+                },
+                onDismiss = { activeClubFlyout = null },
+            )
         }
     }
 }
@@ -777,22 +994,22 @@ private fun MediaHubHero(
                 modifier = Modifier.matchParentSize(),
             )
         }
-        // Left vignette .95 / .72 / .25, bottom .96 / .45 / .20.
+        // Clear, balanced scrim so hero photo remains crisp and vibrant while keeping text readable.
         Box(
             Modifier.matchParentSize().background(
                 Brush.horizontalGradient(
-                    0f to Color.Black.copy(alpha = 0.95f),
-                    0.55f to Color.Black.copy(alpha = 0.72f),
-                    1f to Color.Black.copy(alpha = 0.25f),
+                    0f to Color.Black.copy(alpha = 0.62f),
+                    0.50f to Color.Black.copy(alpha = 0.30f),
+                    1f to Color.Black.copy(alpha = 0.04f),
                 ),
             ),
         )
         Box(
             Modifier.matchParentSize().background(
                 Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.20f),
-                    0.55f to Color.Black.copy(alpha = 0.45f),
-                    1f to Color.Black.copy(alpha = 0.96f),
+                    0f to Color.Black.copy(alpha = 0.06f),
+                    0.55f to Color.Black.copy(alpha = 0.16f),
+                    1f to Color.Black.copy(alpha = 0.66f),
                 ),
             ),
         )
@@ -1066,15 +1283,19 @@ private fun BadgePill(text: String, accent: Boolean = false) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaHubLibCard(
     entry: LibEntry,
     history: HistoryEntry?,
     isWatchLater: Boolean,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
     viewModel: HomeViewModel,
     modifier: Modifier = Modifier,
     listMode: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
     onMore: () -> Unit,
 ) {
     val durationMs = when (entry) {
@@ -1100,11 +1321,20 @@ private fun MediaHubLibCard(
     if (listMode) {
         Row(
             modifier = modifier
-                .frostedGlass(shape)
-                .clickable(onClick = onClick)
+                .frostedGlass(
+                    shape = shape,
+                    accent = isSelected,
+                    borderColor = if (isSelected) SmoothColors.Accent else null,
+                    borderWidth = if (isSelected) 1.5.dp else 1.dp,
+                )
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (selectionMode) {
+                SelectionCheckBadge(selected = isSelected)
+                Spacer(Modifier.width(10.dp))
+            }
             Box {
                 LibThumb(
                     entry,
@@ -1145,12 +1375,22 @@ private fun MediaHubLibCard(
     }
     Column(
         modifier = modifier
-            .frostedGlass(shape)
-            .clickable(onClick = onClick),
+            .frostedGlass(
+                shape = shape,
+                accent = isSelected,
+                borderColor = if (isSelected) SmoothColors.Accent else null,
+                borderWidth = if (isSelected) 1.5.dp else 1.dp,
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             LibThumb(entry, viewModel, Modifier.fillMaxSize())
-            if (history?.finished == true) {
+            if (selectionMode) {
+                SelectionCheckBadge(
+                    selected = isSelected,
+                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                )
+            } else if (history?.finished == true) {
                 Box(Modifier.align(Alignment.TopStart).padding(8.dp)) { BadgePill("Watched", accent = true) }
             } else if (entry is LibEntry.Club) {
                 Box(Modifier.align(Alignment.TopStart).padding(8.dp)) { BadgePill(entry.club.countLabel, accent = true) }
@@ -1301,6 +1541,7 @@ private fun HistoryThumb(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaHubPanel(
     modifier: Modifier = Modifier,
@@ -1321,6 +1562,9 @@ private fun MediaHubPanel(
     onRecentTab: (Boolean) -> Unit,
     viewModel: HomeViewModel,
     onCollapse: () -> Unit,
+    cwSelectionMode: Boolean = false,
+    selectedCwUris: Set<String> = emptySet(),
+    onToggleCwSelect: (HistoryEntry) -> Unit = {},
     onSelectHero: (HistoryEntry) -> Unit,
     onPlayHistory: (HistoryEntry) -> Unit,
     onPlayClub: (DownloadClub) -> Unit,
@@ -1362,7 +1606,8 @@ private fun MediaHubPanel(
                 }
                 cwEntries.take(5).forEach { entry ->
                     val art = DriveHistory.fileId(entry.uri)?.let { driveArt[it] }
-                    val selected = entry.uri == selectedHeroUri
+                    val isCwSelected = entry.uri in selectedCwUris
+                    val selected = if (cwSelectionMode) isCwSelected else entry.uri == selectedHeroUri
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1371,15 +1616,26 @@ private fun MediaHubPanel(
                                 if (selected) SmoothColors.AccentSoft else Color.Transparent,
                             )
                             .border(
-                                1.dp,
-                                if (selected) SmoothColors.AccentBorder
+                                if (isCwSelected) 1.5.dp else 1.dp,
+                                if (isCwSelected) SmoothColors.Accent
+                                else if (selected) SmoothColors.AccentBorder
                                 else Color.Transparent,
                                 RoundedCornerShape(16.dp),
                             )
-                            .clickable { onSelectHero(entry) }
+                            .combinedClickable(
+                                onClick = {
+                                    if (cwSelectionMode) onToggleCwSelect(entry)
+                                    else onSelectHero(entry)
+                                },
+                                onLongClick = { onToggleCwSelect(entry) },
+                            )
                             .padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (cwSelectionMode) {
+                            SelectionCheckBadge(selected = isCwSelected)
+                            Spacer(Modifier.width(8.dp))
+                        }
                         Box(
                             modifier = Modifier
                                 .width(96.dp)
@@ -1774,6 +2030,212 @@ private fun RecentRow(
             contentAlignment = Alignment.Center,
         ) {
             Icon(SmoothIcons.MoreVert, "Details", tint = Zinc400, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+
+/**
+ * Dynamic, scrollable flyout sheet (matching the Settings modal style) shown when
+ * tapping a downloaded series card (e.g. The Office) on the Home screen.
+ * Lists every downloaded episode with its file size, watched progress bar, and play button.
+ */
+@Composable
+private fun DownloadedEpisodesFlyoutSheet(
+    club: DownloadClub,
+    historyByDriveId: Map<String, HistoryEntry>,
+    driveArt: Map<String, DriveArtInfo>,
+    onPlayEpisode: (com.sunkensam.smoothplayer.data.drive.DownloadedItem) -> Unit,
+    onPlayNext: () -> Unit,
+    onOpenSeriesPage: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.56f).dp.coerceIn(220.dp, 520.dp)
+    SmoothSheetContainer(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+        ) {
+            // Header: Show poster + title + season/episode count/total size + Play Next button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(56.dp)
+                        .height(78.dp)
+                        .clip(RoundedCornerShape(12.dp)),
+                ) {
+                    TmdbArtwork(
+                        url = TmdbImages.posterUrl(club.posterPath) ?: TmdbImages.backdropUrl(club.backdropPath),
+                        localPath = club.localPosterPath ?: club.localBackdropPath,
+                        title = club.title,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = club.title,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SmoothColors.TextMain,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = listOfNotNull(
+                            club.seasonLabel,
+                            club.countLabel,
+                            MediaFormat.formatSize(club.totalSizeBytes).takeIf { it.isNotBlank() },
+                        ).joinToString(" • "),
+                        fontSize = 12.sp,
+                        color = SmoothColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(SmoothColors.Accent)
+                                .clickable(onClick = onPlayNext)
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(SmoothIcons.Play, null, tint = SmoothColors.OnAccent, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Play next", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SmoothColors.OnAccent)
+                        }
+                        if (onOpenSeriesPage != null) {
+                            Box(
+                                modifier = Modifier
+                                    .frostedGlass(CircleShape)
+                                    .clickable(onClick = onOpenSeriesPage)
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            ) {
+                                Text("Series details", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = SmoothColors.TextMain)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.75.dp)
+                    .background(SmoothColors.Divider),
+            )
+            Spacer(Modifier.height(12.dp))
+
+            // Dynamic height, scrollable episode list
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxListHeight),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(club.items, key = { "dl_ep:${it.record.fileId}" }) { item ->
+                    val hist = historyByDriveId[item.record.fileId]
+                    val art = driveArt[item.record.fileId]
+                    val epLabel = item.episodeLabel
+                    val epName = art?.episodeTitle?.takeIf { it.isNotBlank() }
+                        ?: MediaFormat.cleanTitle(item.record.name)
+                    val displayTitle = if (!epLabel.isNullOrBlank() && !epName.contains(epLabel, ignoreCase = true)) {
+                        "$epLabel • $epName"
+                    } else {
+                        epName
+                    }
+                    val sizeText = MediaFormat.formatSize(item.record.sizeBytes)
+                    val progress = when {
+                        hist?.finished == true -> 1f
+                        hist != null && hist.durationMs > 0L -> hist.progressFraction
+                        else -> 0f
+                    }
+                    val statusText = when {
+                        hist?.finished == true -> "Watched"
+                        hist != null && hist.durationMs > 0L && hist.positionMs > 5_000L ->
+                            "${MediaFormat.formatDuration(hist.remainingMs)} left"
+                        else -> "Unwatched"
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .frostedGlass(RoundedCornerShape(16.dp), elevated = true)
+                            .clickable { onPlayEpisode(item) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = displayTitle,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SmoothColors.TextMain,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (sizeText.isNotBlank()) {
+                                    Text(sizeText, fontSize = 11.sp, color = SmoothColors.TextSecondary)
+                                    Text(" • ", fontSize = 11.sp, color = SmoothColors.TextTertiary)
+                                }
+                                Text(
+                                    text = statusText,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (hist?.finished == true) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (hist?.finished == true) SmoothColors.AccentBright else SmoothColors.TextSecondary,
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            // Episode playback progress bar
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(SmoothColors.TrackBg),
+                            ) {
+                                if (progress > 0.005f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(progress.coerceIn(0f, 1f))
+                                            .fillMaxHeight()
+                                            .clip(CircleShape)
+                                            .background(SmoothColors.progressBrush()),
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(SmoothColors.Accent)
+                                .clickable { onPlayEpisode(item) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = SmoothIcons.Play,
+                                contentDescription = "Play $displayTitle",
+                                tint = SmoothColors.OnAccent,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

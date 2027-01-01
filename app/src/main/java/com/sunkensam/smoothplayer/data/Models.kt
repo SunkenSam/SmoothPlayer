@@ -107,7 +107,7 @@ enum class AspectMode(val label: String) {
 
 enum class HwDecoderMode(val label: String, val mpvValue: String) {
     AUTO_COPY("Hardware (copy)", "mediacodec-copy"),
-    AUTO_SAFE("Hardware (auto)", "auto-safe"),
+    AUTO_SAFE("Hardware (auto)", "mediacodec,mediacodec-copy"),
     SOFTWARE("Software", "no"),
     MEDIACODEC("Hardware (direct)", "mediacodec"),
 }

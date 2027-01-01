@@ -2,7 +2,10 @@ package com.sunkensam.smoothplayer.ui.home
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,6 +58,9 @@ import com.sunkensam.smoothplayer.data.drive.DriveHistory
 import com.sunkensam.smoothplayer.data.drive.TmdbImages
 import com.sunkensam.smoothplayer.ui.drive.TmdbArtwork
 import com.sunkensam.smoothplayer.ui.components.BitmapOrPlaceholder
+import com.sunkensam.smoothplayer.ui.components.MultiSelectAction
+import com.sunkensam.smoothplayer.ui.components.MultiSelectFloatingBar
+import com.sunkensam.smoothplayer.ui.components.SelectionCheckBadge
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 import com.sunkensam.smoothplayer.ui.theme.SmoothDimens
@@ -108,6 +114,7 @@ private fun recentStatusLabel(entry: HistoryEntry): String = when {
  * GlassStyle (Clear/Frosted/Solid), and Material You (Light/Dark/AMOLED)
  * renders with crisp contrast and zero reflected edges.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun RecentHubScreen(
     history: List<HistoryEntry>,
@@ -116,9 +123,20 @@ internal fun RecentHubScreen(
     viewModel: HomeViewModel,
     onPlayHistory: (HistoryEntry, Boolean) -> Unit,
     onMoreHistory: (HistoryEntry, MediaItem?) -> Unit,
+    onPlayHistoryQueue: (List<HistoryEntry>) -> Unit = {},
     onOpenStream: () -> Unit,
 ) {
     var filterName by rememberSaveable { mutableStateOf(RecentFilter.ALL.name) }
+    var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val selectionMode = selectedUris.isNotEmpty()
+
+    BackHandler(enabled = selectionMode) {
+        selectedUris = emptySet()
+    }
+
+    fun toggleSelect(uri: String) {
+        selectedUris = if (uri in selectedUris) selectedUris - uri else selectedUris + uri
+    }
     val activeFilter = RecentFilter.entries.firstOrNull { it.name == filterName } ?: RecentFilter.ALL
     var groupedMode by rememberSaveable { mutableStateOf(true) }
     var groupsExpanded by rememberSaveable { mutableStateOf(true) }
@@ -208,7 +226,7 @@ internal fun RecentHubScreen(
                 start = sidePad,
                 end = sidePad,
                 top = 14.dp,
-                bottom = 36.dp,
+                bottom = if (selectionMode) 108.dp else 36.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -359,7 +377,13 @@ internal fun RecentHubScreen(
                                 matched = matched,
                                 art = DriveHistory.fileId(entry.uri)?.let { driveArt[it] },
                                 viewModel = viewModel,
-                                onClick = { onPlayHistory(entry, false) },
+                                selectionMode = selectionMode,
+                                selected = entry.uri in selectedUris,
+                                onClick = {
+                                    if (selectionMode) toggleSelect(entry.uri)
+                                    else onPlayHistory(entry, false)
+                                },
+                                onLongClick = { toggleSelect(entry.uri) },
                                 onMore = { onMoreHistory(entry, matched) },
                             )
                         }
@@ -398,7 +422,13 @@ internal fun RecentHubScreen(
                                             matched = matched,
                                             art = DriveHistory.fileId(entry.uri)?.let { driveArt[it] },
                                             viewModel = viewModel,
-                                            onClick = { onPlayHistory(entry, false) },
+                                            selectionMode = selectionMode,
+                                            selected = entry.uri in selectedUris,
+                                            onClick = {
+                                                if (selectionMode) toggleSelect(entry.uri)
+                                                else onPlayHistory(entry, false)
+                                            },
+                                            onLongClick = { toggleSelect(entry.uri) },
                                             onMore = { onMoreHistory(entry, matched) },
                                             modifier = Modifier.weight(1f),
                                         )
@@ -466,11 +496,22 @@ internal fun RecentHubScreen(
                                         ) {
                                             rowEps.forEach { ep ->
                                                 val epArt = DriveHistory.fileId(ep.uri)?.let { driveArt[it] }
+                                                val epSelected = ep.uri in selectedUris
                                                 Row(
                                                     modifier = Modifier
                                                         .weight(1f)
-                                                        .frostedGlass(shape = RoundedCornerShape(14.dp), elevated = true)
-                                                        .clickable { onPlayHistory(ep, false) }
+                                                        .frostedGlass(
+                                                            shape = RoundedCornerShape(14.dp),
+                                                            elevated = true,
+                                                            borderColor = if (epSelected) SmoothColors.Accent else null,
+                                                        )
+                                                        .combinedClickable(
+                                                            onClick = {
+                                                                if (selectionMode) toggleSelect(ep.uri)
+                                                                else onPlayHistory(ep, false)
+                                                            },
+                                                            onLongClick = { toggleSelect(ep.uri) },
+                                                        )
                                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -493,19 +534,23 @@ internal fun RecentHubScreen(
                                                         )
                                                     }
                                                     Spacer(Modifier.width(8.dp))
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(30.dp)
-                                                            .clip(CircleShape)
-                                                            .background(SmoothColors.AccentSoft),
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = SmoothIcons.Play,
-                                                            contentDescription = "Play",
-                                                            tint = SmoothColors.Accent,
-                                                            modifier = Modifier.size(13.dp),
-                                                        )
+                                                    if (selectionMode) {
+                                                        SelectionCheckBadge(selected = epSelected)
+                                                    } else {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(30.dp)
+                                                                .clip(CircleShape)
+                                                                .background(SmoothColors.AccentSoft),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = SmoothIcons.Play,
+                                                                contentDescription = "Play",
+                                                                tint = SmoothColors.Accent,
+                                                                modifier = Modifier.size(13.dp),
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -542,7 +587,13 @@ internal fun RecentHubScreen(
                                     matched = matched,
                                     art = DriveHistory.fileId(entry.uri)?.let { driveArt[it] },
                                     viewModel = viewModel,
-                                    onClick = { onPlayHistory(entry, false) },
+                                    selectionMode = selectionMode,
+                                    selected = entry.uri in selectedUris,
+                                    onClick = {
+                                        if (selectionMode) toggleSelect(entry.uri)
+                                        else onPlayHistory(entry, false)
+                                    },
+                                    onLongClick = { toggleSelect(entry.uri) },
                                     onMore = { onMoreHistory(entry, matched) },
                                 )
                             }
@@ -550,6 +601,54 @@ internal fun RecentHubScreen(
                     }
                 }
             }
+        }
+
+        if (selectionMode) {
+            val pickedEntries = filtered.filter { it.uri in selectedUris }
+            MultiSelectFloatingBar(
+                visible = true,
+                selectedCount = selectedUris.size,
+                totalCount = filtered.size,
+                onSelectAll = { selectedUris = filtered.map { it.uri }.toSet() },
+                onClearSelection = { selectedUris = emptySet() },
+                actions = buildList {
+                    if (pickedEntries.isNotEmpty()) {
+                        add(
+                            MultiSelectAction(
+                                label = "Queue",
+                                icon = SmoothIcons.Queue,
+                                accent = true,
+                                onClick = {
+                                    onPlayHistoryQueue(pickedEntries)
+                                    selectedUris = emptySet()
+                                },
+                            ),
+                        )
+                        add(
+                            MultiSelectAction(
+                                label = "Watched",
+                                icon = SmoothIcons.CheckCircle,
+                                onClick = {
+                                    viewModel.markWatchedBatch(pickedEntries.map { it.uri })
+                                    selectedUris = emptySet()
+                                },
+                            ),
+                        )
+                        add(
+                            MultiSelectAction(
+                                label = "Remove",
+                                icon = SmoothIcons.Delete,
+                                destructive = true,
+                                onClick = {
+                                    viewModel.removeFromHistoryBatch(pickedEntries.map { it.uri })
+                                    selectedUris = emptySet()
+                                },
+                            ),
+                        )
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 }
@@ -649,9 +748,9 @@ private fun RecentSpotlightCard(
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                SmoothColors.HomeBg.copy(alpha = 0.92f),
-                                SmoothColors.HomeBg.copy(alpha = 0.68f),
-                                SmoothColors.HomeBg.copy(alpha = 0.32f),
+                                SmoothColors.HomeBg.copy(alpha = 0.58f),
+                                SmoothColors.HomeBg.copy(alpha = 0.28f),
+                                SmoothColors.HomeBg.copy(alpha = 0.04f),
                             ),
                         ),
                     ),
@@ -841,6 +940,7 @@ private fun PulseMetricTile(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecentEntryRow(
     entry: HistoryEntry,
@@ -850,6 +950,9 @@ private fun RecentEntryRow(
     onClick: () -> Unit,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: () -> Unit = onMore,
 ) {
     val isDrive = entry.uri.startsWith("drive:")
     var thumb by remember(entry.uri) { mutableStateOf<Bitmap?>(null) }
@@ -868,12 +971,22 @@ private fun RecentEntryRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .frostedGlass(shape = RoundedCornerShape(16.dp), elevated = true)
-            .clickable(onClick = onClick)
+            .frostedGlass(
+                shape = RoundedCornerShape(16.dp),
+                elevated = true,
+                borderColor = if (selected) SmoothColors.Accent else null,
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (selectionMode) {
+            SelectionCheckBadge(selected = selected)
+        }
         Box(
             modifier = Modifier
                 .width(92.dp)

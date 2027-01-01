@@ -10,7 +10,10 @@ import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.util.Collections
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -25,6 +28,10 @@ class ThumbnailCache(private val context: Context) {
 
     private val diskDir = File(context.cacheDir, "thumbs_v2").apply { mkdirs() }
 
+    // Cap concurrent decoder/retriever work to avoid CPU spikes and UI scroll jank
+    private val decodeSemaphore = Semaphore(3)
+    private val failedKeys = Collections.synchronizedSet(HashSet<String>())
+
     private val memCache = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
@@ -32,9 +39,12 @@ class ThumbnailCache(private val context: Context) {
     suspend fun getCardThumb(item: MediaItem): Bitmap? {
         val key = "card:${item.uriString}"
         memCache.get(key)?.let { return it }
+        if (failedKeys.contains(key)) return null
         return withContext(Dispatchers.IO) {
             readDisk(key)?.also { memCache.put(key, it); return@withContext it }
-            val bmp = try {
+            decodeSemaphore.withPermit {
+                memCache.get(key)?.let { return@withPermit it }
+                val bmp = try {
                 when {
                     Build.VERSION.SDK_INT >= 29 ->
                         context.contentResolver.loadThumbnail(item.uri, Size(480, 270), null)
@@ -51,11 +61,15 @@ class ThumbnailCache(private val context: Context) {
             } catch (_: Exception) {
                 if (!item.isVideo) extractAlbumArt(item.uri) else null
             }
-            if (bmp != null) {
-                memCache.put(key, bmp)
-                writeDisk(key, bmp, 82)
+                if (bmp != null) {
+                    memCache.put(key, bmp)
+                    writeDisk(key, bmp, 82)
+                } else {
+                    if (failedKeys.size > 512) failedKeys.clear()
+                    failedKeys.add(key)
+                }
+                bmp
             }
-            bmp
         }
     }
 
@@ -64,15 +78,17 @@ class ThumbnailCache(private val context: Context) {
         val bucketSec = if (positionMs > 5_000L) (positionMs / 30_000L) * 30L else 0L
         val key = "hero:$uri:$bucketSec"
         memCache.get(key)?.let { return it }
+        if (failedKeys.contains(key)) return null
         return withContext(Dispatchers.IO) {
             readDisk(key)?.also { memCache.put(key, it); return@withContext it }
+            decodeSemaphore.withPermit {
             if (!isVideo) {
                 val art = extractAlbumArt(uri)
                 if (art != null) {
                     memCache.put(key, art)
                     writeDisk(key, art, 88)
                 }
-                return@withContext art
+                return@withPermit art
             }
             val retriever = MediaMetadataRetriever()
             val bmp = try {
@@ -111,8 +127,12 @@ class ThumbnailCache(private val context: Context) {
             if (bmp != null) {
                 memCache.put(key, bmp)
                 writeDisk(key, bmp, 88)
+            } else {
+                if (failedKeys.size > 512) failedKeys.clear()
+                failedKeys.add(key)
             }
             bmp
+            }
         }
     }
 

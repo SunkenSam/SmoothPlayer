@@ -178,7 +178,7 @@ fun SeriesDetailScreen(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(SmoothColors.OverlayDim, Color.Transparent, SmoothColors.HomeBg.copy(alpha = 0.85f)),
+                                    listOf(Color.Black.copy(alpha = 0.16f), Color.Transparent, SmoothColors.HomeBg.copy(alpha = 0.60f)),
                                 ),
                             ),
                     )
