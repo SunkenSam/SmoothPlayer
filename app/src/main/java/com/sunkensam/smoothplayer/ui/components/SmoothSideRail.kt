@@ -62,28 +62,19 @@ fun SmoothSideRail(
     searchActive: Boolean = false,
 ) {
     val isMaterial = SmoothColors.isMaterial
-    val railWidth = if (isMaterial) 80.dp else 72.dp
+    val railWidth = if (isMaterial) 80.dp else 68.dp
     Box(
         modifier = modifier
             .width(railWidth)
             .fillMaxHeight()
-            .then(
-                if (isMaterial) {
-                    Modifier.background(SmoothColors.RailBg)
-                } else {
-                    Modifier
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                        .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
-                        .frostedGlass(RoundedCornerShape(22.dp))
-                },
-            ),
+            .background(if (isMaterial) SmoothColors.RailBg else Color.Transparent),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .width(if (isMaterial) railWidth else 64.dp)
-                .then(if (isMaterial) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
+                .width(railWidth)
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

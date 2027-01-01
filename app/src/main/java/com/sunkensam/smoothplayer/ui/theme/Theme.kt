@@ -392,13 +392,13 @@ fun AmbientBackground(
     }
     val hazeState = remember { HazeState() }
     val p = SmoothColors.preset
-    val leftDark = Color(
-        red = p.canvas.red * 0.42f,
-        green = p.canvas.green * 0.42f,
-        blue = p.canvas.blue * 0.42f,
+    val baseDark = Color(
+        red = p.canvas.red * 0.30f,
+        green = p.canvas.green * 0.30f,
+        blue = p.canvas.blue * 0.30f,
         alpha = 1f,
     )
-    Box(modifier = modifier.fillMaxSize().background(leftDark)) {
+    Box(modifier = modifier.fillMaxSize().background(baseDark)) {
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
@@ -409,50 +409,53 @@ fun AmbientBackground(
                     val h = size.height
                     val base = maxOf(w, h)
 
-                    val g1Center = Offset(w * 0.28f, h * 0.14f)
-                    val g1Radius = base * 0.68f
+                    // Dimmed right-side light source fading leftward into darkness
+                    val g1Center = Offset(w * 0.96f, h * 0.26f)
+                    val g1Radius = base * 0.60f
                     val g1Brush = Brush.radialGradient(
-                        colors = listOf(preset.glow1.copy(alpha = (preset.glow1.alpha * 0.95f).coerceAtMost(0.36f)), Color.Transparent),
+                        colors = listOf(
+                            preset.glow1.copy(alpha = (preset.glow1.alpha * 0.62f).coerceAtMost(0.24f)),
+                            Color.Transparent,
+                        ),
                         center = g1Center,
                         radius = g1Radius,
                     )
 
-                    val g2Center = Offset(w * 0.86f, h * 0.24f)
-                    val g2Radius = base * 0.58f
+                    val g2Center = Offset(w * 0.92f, h * 0.78f)
+                    val g2Radius = base * 0.56f
                     val g2Brush = Brush.radialGradient(
-                        colors = listOf(preset.glow2.copy(alpha = (preset.glow2.alpha * 0.90f).coerceAtMost(0.28f)), Color.Transparent),
+                        colors = listOf(
+                            preset.glow2.copy(alpha = (preset.glow2.alpha * 0.56f).coerceAtMost(0.20f)),
+                            Color.Transparent,
+                        ),
                         center = g2Center,
                         radius = g2Radius,
                     )
 
-                    val g3Center = Offset(w * 0.64f, h * 0.82f)
-                    val g3Radius = base * 0.56f
+                    val g3Center = Offset(w * 0.78f, h * 0.50f)
+                    val g3Radius = base * 0.44f
                     val g3Brush = Brush.radialGradient(
-                        colors = listOf(preset.glow3.copy(alpha = (preset.glow3.alpha * 0.85f).coerceAtMost(0.24f)), Color.Transparent),
+                        colors = listOf(
+                            preset.glow3.copy(alpha = (preset.glow3.alpha * 0.48f).coerceAtMost(0.14f)),
+                            Color.Transparent,
+                        ),
                         center = g3Center,
                         radius = g3Radius,
                     )
 
-                    val hazeCenter = Offset(w * 0.52f, h * 0.46f)
-                    val hazeRadius = base * 0.54f
-                    val hazeBrush = Brush.radialGradient(
-                        colors = listOf(preset.haze.copy(alpha = 0.085f), Color.Transparent),
-                        center = hazeCenter,
-                        radius = hazeRadius,
-                    )
-
-                    // Gentle left-edge darkening strictly behind SmoothSideRail
+                    // Seamless left-side darkness so the nav rail has zero noticeable boundary
                     val leftFadeBrush = Brush.horizontalGradient(
-                        0.00f to Color.Black.copy(alpha = 0.65f),
-                        0.10f to Color.Black.copy(alpha = 0.32f),
-                        0.22f to Color.Transparent,
+                        0.00f to Color.Black,
+                        0.09f to Color.Black.copy(alpha = 0.92f),
+                        0.20f to Color.Black.copy(alpha = 0.68f),
+                        0.38f to Color.Black.copy(alpha = 0.28f),
+                        0.60f to Color.Transparent,
                     )
 
                     onDrawBehind {
                         drawCircle(brush = g1Brush, radius = g1Radius, center = g1Center)
                         drawCircle(brush = g2Brush, radius = g2Radius, center = g2Center)
                         drawCircle(brush = g3Brush, radius = g3Radius, center = g3Center)
-                        drawCircle(brush = hazeBrush, radius = hazeRadius, center = hazeCenter)
                         drawRect(brush = leftFadeBrush)
                     }
                 },
