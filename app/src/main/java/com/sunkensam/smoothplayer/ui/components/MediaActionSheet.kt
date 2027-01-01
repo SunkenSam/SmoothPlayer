@@ -32,6 +32,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -481,6 +483,8 @@ fun SettingsAndAboutBottomSheet(
     onThemePreset: (String) -> Unit = {},
     onAccentPreset: (String) -> Unit = {},
     onGlassStyle: (String) -> Unit = {},
+    onGlassBlurDp: (Int) -> Unit = {},
+    onGlassTintPercent: (Int) -> Unit = {},
     onUiScale: (Int) -> Unit = {},
     onUiStyle: (String) -> Unit = {},
     onMaterialColorSource: (String) -> Unit = {},
@@ -584,6 +588,51 @@ fun SettingsAndAboutBottomSheet(
                         }
                     }
 
+                    Spacer(Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .frostedGlass(RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Blur Intensity", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SmoothColors.TextMain)
+                            Text("${settings.glassBlurDp} dp", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SmoothColors.Accent)
+                        }
+                        Slider(
+                            value = settings.glassBlurDp.toFloat(),
+                            onValueChange = { onGlassBlurDp(it.toInt()) },
+                            valueRange = 0f..40f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = SmoothColors.Accent,
+                                activeTrackColor = SmoothColors.Accent,
+                                inactiveTrackColor = SmoothColors.TrackBg,
+                            ),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Surface Tint", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SmoothColors.TextMain)
+                            Text("${settings.glassTintPercent}%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SmoothColors.Accent)
+                        }
+                        Slider(
+                            value = settings.glassTintPercent.toFloat(),
+                            onValueChange = { onGlassTintPercent(it.toInt()) },
+                            valueRange = 4f..78f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = SmoothColors.Accent,
+                                activeTrackColor = SmoothColors.Accent,
+                                inactiveTrackColor = SmoothColors.TrackBg,
+                            ),
+                        )
+                    }
+
                     SettingsHeading("BACKGROUND THEME (${ThemePreset.entries.size})")
                     Text(
                         text = "Sets only the ambient right-side glow and frosted glass tint.",
@@ -684,7 +733,7 @@ fun SettingsAndAboutBottomSheet(
                             }
                         }
                         MaterialColorSource.SMOOTH_THEME -> {
-                            SettingsHeading("SEED FROM SMOOTH THEMES")
+                            SettingsHeading("SEED FROM GLIDE THEMES")
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -935,7 +984,7 @@ fun SettingsAndAboutBottomSheet(
                         .padding(16.dp),
                 ) {
                     Text(
-                        text = "Smooth Player v${BuildConfig.VERSION_NAME}",
+                        text = "Glide v${BuildConfig.VERSION_NAME}",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = SmoothColors.TextMain,

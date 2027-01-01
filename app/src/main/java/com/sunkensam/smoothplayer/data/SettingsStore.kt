@@ -21,9 +21,11 @@ data class AppSettings(
     val backgroundAudio: Boolean = true,
     val rememberScope: RememberScope = RememberScope.VIDEO,
     val lastSeenLibraryTimeSec: Long = 0L,
-    val themePresetId: String = "white",
-    val accentPresetId: String = "white",
+    val themePresetId: String = "prism",
+    val accentPresetId: String = "prism",
     val glassStyleId: String = "frosted",
+    val glassBlurDp: Int = 24,
+    val glassTintPercent: Int = 16,
     val uiScalePercent: Int = 100,
     val driveSyncEnabled: Boolean = false,
     // Material You interface style (independent from Glass choices)
@@ -47,23 +49,23 @@ class SettingsStore(context: Context) {
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     private fun readSettings(): AppSettings {
-        // One-time migration (2026-12-29): White becomes the default
-        // theme. Existing installs on the old Vyse default move to
-        // White once; any theme picked afterwards (incl. Vyse) sticks.
-        if (!prefs.getBoolean("theme_white_default_v1", false)) {
+        // One-time migration (v3.6.0 Glide): apply the rimless Prism frosted-glass
+        // look once on upgrade so existing installs see the new Glide theme right away;
+        // any theme, style, or blur/tint change picked afterwards sticks.
+        if (!prefs.getBoolean("glide_prism_glass_v1", false)) {
             prefs.edit()
+                .putBoolean("glide_prism_glass_v1", true)
                 .putBoolean("theme_white_default_v1", true)
-                .putString("theme_preset_id", "white")
+                .putString("ui_style_id", "glass")
+                .putString("theme_preset_id", "prism")
+                .putString("accent_preset_id", "prism")
+                .putString("glass_style_id", "frosted")
+                .putInt("glass_blur_dp", 24)
+                .putInt("glass_tint_percent", 16)
                 .apply()
         }
-        val storedTheme = prefs.getString("theme_preset_id", "white") ?: "white"
-        // One-time migration (v3.4.0): seed independent UI accent from current theme once.
-        val storedAccent = if (!prefs.contains("accent_preset_id")) {
-            prefs.edit().putString("accent_preset_id", storedTheme).apply()
-            storedTheme
-        } else {
-            prefs.getString("accent_preset_id", storedTheme) ?: storedTheme
-        }
+        val storedTheme = prefs.getString("theme_preset_id", "prism") ?: "prism"
+        val storedAccent = prefs.getString("accent_preset_id", storedTheme) ?: storedTheme
         val defaultSource = if (android.os.Build.VERSION.SDK_INT >= 31) "wallpaper" else "curated"
         val legacyHold = legacyPrefs.getFloat("holdSpeed", 2.0f).toDouble()
         val legacySort = legacyPrefs.getInt("lib_sort", SortMode.DATE.ordinal)
@@ -88,6 +90,8 @@ class SettingsStore(context: Context) {
             themePresetId = storedTheme,
             accentPresetId = storedAccent,
             glassStyleId = prefs.getString("glass_style_id", "frosted") ?: "frosted",
+            glassBlurDp = prefs.getInt("glass_blur_dp", 24).coerceIn(0, 40),
+            glassTintPercent = prefs.getInt("glass_tint_percent", 16).coerceIn(4, 78),
             uiScalePercent = prefs.getInt("ui_scale_percent", 100).coerceIn(75, 130),
             driveSyncEnabled = prefs.getBoolean("drive_sync_enabled", false),
             uiStyleId = prefs.getString("ui_style_id", "glass") ?: "glass",
@@ -124,6 +128,8 @@ class SettingsStore(context: Context) {
             .putString("theme_preset_id", next.themePresetId)
             .putString("accent_preset_id", next.accentPresetId)
             .putString("glass_style_id", next.glassStyleId)
+            .putInt("glass_blur_dp", next.glassBlurDp)
+            .putInt("glass_tint_percent", next.glassTintPercent)
             .putInt("ui_scale_percent", next.uiScalePercent)
             .putBoolean("drive_sync_enabled", next.driveSyncEnabled)
             .putString("ui_style_id", next.uiStyleId)
@@ -155,7 +161,16 @@ class SettingsStore(context: Context) {
     fun markLibrarySeen(sec: Long = System.currentTimeMillis() / 1000L) = update { it.copy(lastSeenLibraryTimeSec = sec) }
     fun setThemePresetId(id: String) = update { it.copy(themePresetId = id) }
     fun setAccentPresetId(id: String) = update { it.copy(accentPresetId = id) }
-    fun setGlassStyleId(id: String) = update { it.copy(glassStyleId = id) }
+    fun setGlassStyleId(id: String) = update {
+        val (blur, tint) = when (id.lowercase()) {
+            "clear" -> 10 to 7
+            "solid" -> 6 to 68
+            else -> 24 to 16
+        }
+        it.copy(glassStyleId = id, glassBlurDp = blur, glassTintPercent = tint)
+    }
+    fun setGlassBlurDp(dp: Int) = update { it.copy(glassBlurDp = dp.coerceIn(0, 40)) }
+    fun setGlassTintPercent(pct: Int) = update { it.copy(glassTintPercent = pct.coerceIn(4, 78)) }
     fun setUiScalePercent(pct: Int) = update { it.copy(uiScalePercent = pct.coerceIn(75, 130)) }
     fun setDriveSyncEnabled(enabled: Boolean) = update { it.copy(driveSyncEnabled = enabled) }
     fun setUiStyleId(id: String) = update { it.copy(uiStyleId = id) }

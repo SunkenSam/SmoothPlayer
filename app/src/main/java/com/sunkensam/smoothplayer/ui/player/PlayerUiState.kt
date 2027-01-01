@@ -51,7 +51,7 @@ data class PlayerQueueEntry(
 
 data class PlayerUiState(
     val uriString: String = "",
-    val cleanTitle: String = "Smooth Player",
+    val cleanTitle: String = "Glide",
     val rawFileName: String = "",
     val isVideo: Boolean = true,
     val positionSec: Double = 0.0,

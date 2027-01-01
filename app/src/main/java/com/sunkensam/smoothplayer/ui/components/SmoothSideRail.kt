@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.sunkensam.smoothplayer.data.HomeTab
 import com.sunkensam.smoothplayer.ui.icons.SmoothIcons
 import com.sunkensam.smoothplayer.ui.theme.SmoothColors
+import com.sunkensam.smoothplayer.ui.theme.frostedGlass
 
 /**
  * Adaptive navigation rail on the left edge of every main screen:
@@ -61,19 +62,28 @@ fun SmoothSideRail(
     searchActive: Boolean = false,
 ) {
     val isMaterial = SmoothColors.isMaterial
-    val railWidth = if (isMaterial) 80.dp else 66.dp
+    val railWidth = if (isMaterial) 80.dp else 72.dp
     Box(
         modifier = modifier
             .width(railWidth)
             .fillMaxHeight()
-            .background(if (isMaterial) SmoothColors.RailBg else Color.Transparent),
+            .then(
+                if (isMaterial) {
+                    Modifier.background(SmoothColors.RailBg)
+                } else {
+                    Modifier
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
+                        .frostedGlass(RoundedCornerShape(22.dp))
+                },
+            ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .width(railWidth)
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .width(if (isMaterial) railWidth else 64.dp)
+                .then(if (isMaterial) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

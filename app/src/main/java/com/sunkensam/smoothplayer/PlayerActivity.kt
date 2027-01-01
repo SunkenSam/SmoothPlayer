@@ -319,6 +319,8 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                 preset = savedPreset,
                 accentPreset = savedAccent,
                 glassStyle = savedGlass,
+                glassBlurDp = s.glassBlurDp,
+                glassTintPercent = s.glassTintPercent,
                 uiStyle = uiStyle,
                 materialColorSource = matSource,
                 materialPaletteId = s.materialPaletteId,
@@ -396,7 +398,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         val rawName = intent.getStringExtra("title")
             ?: queryDisplayName(u)
             ?: u?.lastPathSegment
-            ?: "Smooth Player"
+            ?: "Glide"
         driveFileId = intent.getStringExtra("drive_file_id")
             ?: u?.takeIf { it.scheme == "drive" }?.toString()?.removePrefix("drive:")
         driveQueue = intent.getStringArrayListExtra("drive_queue")?.toList().orEmpty()

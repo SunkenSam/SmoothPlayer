@@ -47,14 +47,14 @@ object DriveScanNotification {
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "Drive scanning", NotificationManager.IMPORTANCE_LOW)
-                    .apply { description = "Smooth Player Google Drive scan progress" },
+                    .apply { description = "Glide Google Drive scan progress" },
             )
         }
         if (nm.getNotificationChannel(CHANNEL_DONE_ID) == null) {
             nm.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_DONE_ID, "Drive scan finished", NotificationManager.IMPORTANCE_DEFAULT,
-                ).apply { description = "Smooth Player Drive scan complete / failed" },
+                ).apply { description = "Glide Drive scan complete / failed" },
             )
         }
     }

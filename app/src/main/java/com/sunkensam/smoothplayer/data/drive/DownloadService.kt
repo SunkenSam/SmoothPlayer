@@ -146,7 +146,7 @@ class DownloadService : Service() {
                         CHANNEL_ID,
                         "Downloads",
                         NotificationManager.IMPORTANCE_LOW,
-                    ).apply { description = "Smooth Player Drive download progress" },
+                    ).apply { description = "Glide Drive download progress" },
                 )
             }
             if (nm.getNotificationChannel(CHANNEL_DONE_ID) == null) {
@@ -155,7 +155,7 @@ class DownloadService : Service() {
                         CHANNEL_DONE_ID,
                         "Download finished",
                         NotificationManager.IMPORTANCE_DEFAULT,
-                    ).apply { description = "Smooth Player download complete / failed" },
+                    ).apply { description = "Glide download complete / failed" },
                 )
             }
         }

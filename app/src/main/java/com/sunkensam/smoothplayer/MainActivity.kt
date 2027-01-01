@@ -150,6 +150,8 @@ class MainActivity : ComponentActivity() {
                 preset = preset,
                 accentPreset = accentPreset,
                 glassStyle = glassStyle,
+                glassBlurDp = s.glassBlurDp,
+                glassTintPercent = s.glassTintPercent,
                 uiScalePercent = s.uiScalePercent,
                 uiStyle = uiStyle,
                 materialColorSource = matSource,
@@ -510,7 +512,7 @@ class MainActivity : ComponentActivity() {
                                         .background(SmoothColors.Accent)
                                         .clickable {
                                             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cm.setPrimaryClip(ClipData.newPlainText("SmoothPlayer Crash", report))
+                                            cm.setPrimaryClip(ClipData.newPlainText("Glide Crash", report))
                                             Toast.makeText(this@MainActivity, "Crash log copied", Toast.LENGTH_SHORT).show()
                                         }
                                         .padding(vertical = 10.dp),

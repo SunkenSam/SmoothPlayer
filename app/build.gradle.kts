@@ -33,8 +33,8 @@ android {
         applicationId = "com.sunkensam.smoothplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 29
-        versionName = "3.5.2"
+        versionCode = 30
+        versionName = "3.6.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
@@ -92,6 +92,7 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("dev.jdtech.mpv:libmpv:0.5.1")
+    implementation("dev.chrisbanes.haze:haze:1.5.4")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")

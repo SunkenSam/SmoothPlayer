@@ -296,6 +296,8 @@ class HomeViewModel(
     fun setThemePresetId(id: String) = settingsStore.setThemePresetId(id)
     fun setAccentPresetId(id: String) = settingsStore.setAccentPresetId(id)
     fun setGlassStyleId(id: String) = settingsStore.setGlassStyleId(id)
+    fun setGlassBlurDp(dp: Int) = settingsStore.setGlassBlurDp(dp)
+    fun setGlassTintPercent(pct: Int) = settingsStore.setGlassTintPercent(pct)
     fun setUiScalePercent(pct: Int) = settingsStore.setUiScalePercent(pct)
     fun setUiStyleId(id: String) = settingsStore.setUiStyleId(id)
     fun setMaterialColorSourceId(id: String) = settingsStore.setMaterialColorSourceId(id)

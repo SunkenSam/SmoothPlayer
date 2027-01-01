@@ -40,8 +40,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,28 +59,107 @@ import com.sunkensam.smoothplayer.ui.theme.SmoothColors
 
 @Composable
 fun SmoothLogoBadge(size: Dp = 40.dp) {
-    // Media Hub icon: crisp speech bubble, play triangle, dot.
-    // Uses primary/onPrimary in Material You so it stays visible in Light mode too.
-    val bubbleColor = if (SmoothColors.isMaterial) SmoothColors.Accent else Color.White
-    val glyphColor = if (SmoothColors.isMaterial) SmoothColors.OnAccent else Color.Black
+    // Glide Liquid Glass Prism brand mark (iridescent rounded prism + sweeping wave).
+    val isLightMaterial = SmoothColors.isMaterial && !SmoothColors.isDarkMode
     Canvas(Modifier.size(size)) {
-        val s = this.size.minDimension / 28f
-        val bubble = Path().apply {
-            moveTo(14f * s, 4f * s)
-            cubicTo(8.477f * s, 4f * s, 4f * s, 8.029f * s, 4f * s, 13f * s)
-            cubicTo(4f * s, 15.65f * s, 5.28f * s, 18.03f * s, 7.31f * s, 19.67f * s)
-            lineTo(6.5f * s, 24f * s); lineTo(11.05f * s, 21.72f * s)
-            cubicTo(11.99f * s, 21.9f * s, 12.98f * s, 22f * s, 14f * s, 22f * s)
-            cubicTo(19.523f * s, 22f * s, 24f * s, 17.971f * s, 24f * s, 13f * s)
-            cubicTo(24f * s, 8.029f * s, 19.523f * s, 4f * s, 14f * s, 4f * s)
+        val s = this.size.minDimension / 256f
+        val r = 56f * s
+        // Rounded dark glass badge backdrop
+        drawRoundRect(
+            brush = Brush.radialGradient(
+                colors = if (isLightMaterial) {
+                    listOf(Color(0xFF283142), Color(0xFF131926))
+                } else {
+                    listOf(Color(0xFF1F2738), Color(0xFF0D121A))
+                },
+                center = Offset(128f * s, 118f * s),
+                radius = 165f * s,
+            ),
+            cornerRadius = CornerRadius(r, r),
+        )
+        // 3D back-bevel prism shadow
+        val bevel = Path().apply {
+            moveTo(126f * s, 54f * s)
+            cubicTo(135f * s, 40f * s, 152f * s, 40f * s, 160f * s, 54f * s)
+            lineTo(208f * s, 144f * s)
+            cubicTo(216f * s, 158f * s, 206f * s, 178f * s, 190f * s, 180f * s)
+            lineTo(84f * s, 192f * s)
+            cubicTo(68f * s, 194f * s, 56f * s, 178f * s, 64f * s, 162f * s)
             close()
         }
-        drawPath(bubble, bubbleColor)
-        val play = Path().apply {
-            moveTo(12.2f * s, 10.2f * s); lineTo(17.4f * s, 13f * s); lineTo(12.2f * s, 15.8f * s); close()
+        drawPath(bevel, Color(0x8C475569))
+        // Front frosted iridescent rounded triangular prism
+        val prism = Path().apply {
+            moveTo(116f * s, 58f * s)
+            cubicTo(124f * s, 44f * s, 142f * s, 44f * s, 150f * s, 58f * s)
+            lineTo(198f * s, 146f * s)
+            cubicTo(206f * s, 160f * s, 196f * s, 178f * s, 180f * s, 180f * s)
+            lineTo(76f * s, 190f * s)
+            cubicTo(60f * s, 192f * s, 50f * s, 176f * s, 58f * s, 162f * s)
+            close()
         }
-        drawPath(play, glyphColor)
-        drawCircle(glyphColor, radius = 1.4f * s, center = Offset(19.5f * s, 9.5f * s))
+        drawPath(
+            prism,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xB8CBD5E1), Color(0x7A94A3B8), Color(0x9464748B)),
+                start = Offset(52f * s, 44f * s),
+                end = Offset(202f * s, 192f * s),
+            ),
+        )
+        drawPath(
+            prism,
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xE0FDBA74), Color(0x58F472B6), Color.Transparent),
+                center = Offset(98f * s, 122f * s),
+                radius = 104f * s,
+            ),
+        )
+        drawPath(
+            prism,
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xD1C084FC), Color.Transparent),
+                center = Offset(142f * s, 134f * s),
+                radius = 108f * s,
+            ),
+        )
+        drawPath(
+            prism,
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xD938BDF8), Color.Transparent),
+                center = Offset(174f * s, 158f * s),
+                radius = 96f * s,
+            ),
+        )
+        // Sweeping frosted glass wave across front
+        val wave = Path().apply {
+            moveTo(22f * s, 126f * s)
+            cubicTo(62f * s, 84f * s, 102f * s, 108f * s, 140f * s, 130f * s)
+            cubicTo(176f * s, 150f * s, 206f * s, 138f * s, 238f * s, 106f * s)
+            lineTo(238f * s, 128f * s)
+            cubicTo(204f * s, 160f * s, 174f * s, 172f * s, 138f * s, 152f * s)
+            cubicTo(100f * s, 130f * s, 62f * s, 106f * s, 22f * s, 148f * s)
+            close()
+        }
+        drawPath(
+            wave,
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color(0x70E2E8F0),
+                    Color(0x9EF8FAFC),
+                    Color(0x78BAE6FD),
+                    Color.Transparent,
+                ),
+                startX = 22f * s,
+                endX = 238f * s,
+            ),
+        )
+        val waveTop = Path().apply {
+            moveTo(22f * s, 126f * s)
+            cubicTo(62f * s, 84f * s, 102f * s, 108f * s, 140f * s, 130f * s)
+            cubicTo(176f * s, 150f * s, 206f * s, 138f * s, 238f * s, 106f * s)
+        }
+        drawPath(waveTop, Color(0xADFFFFFF), style = Stroke(width = 3.2f * s, cap = StrokeCap.Round))
     }
 }
 

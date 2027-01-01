@@ -37,7 +37,7 @@ object CrashStore {
             throwable.printStackTrace(PrintWriter(sw))
             val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
             val text = buildString {
-                appendLine("Smooth Player v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                appendLine("Glide v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                 appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})")
                 appendLine("ABIs: ${Build.SUPPORTED_ABIS.joinToString()}")
                 appendLine("Time: $ts")

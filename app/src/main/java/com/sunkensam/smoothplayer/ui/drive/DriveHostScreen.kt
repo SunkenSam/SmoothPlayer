@@ -202,7 +202,7 @@ fun DriveHostScreen(
         }
     }
 
-    Box(modifier.fillMaxSize().background(SmoothColors.HomeBg)) {
+    Box(modifier.fillMaxSize().then(if (SmoothColors.isMaterial) Modifier.background(SmoothColors.HomeBg) else Modifier)) {
         when (currentRoute) {
             AppRoute.FolderPicker -> FolderPickerScreen(
                 availableFolders = availableFolders,

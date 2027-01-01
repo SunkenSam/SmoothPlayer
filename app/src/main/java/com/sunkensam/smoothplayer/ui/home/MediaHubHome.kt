@@ -892,7 +892,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.libraryItems(
                     EmptyStateCard(
                         icon = SmoothIcons.Folder,
                         title = "Allow media access",
-                        subtitle = "Grant video and audio permission so Smooth Player can scan your library. You can also open a single file or stream anytime.",
+                        subtitle = "Grant video and audio permission so Glide can scan your library. You can also open a single file or stream anytime.",
                         primaryLabel = "Allow access",
                         onPrimary = onRequestPermission,
                         secondaryLabel = "Open file",

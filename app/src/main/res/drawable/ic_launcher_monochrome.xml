@@ -3,11 +3,14 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Monochrome themed icon (Android 13+): speech bubble with cut-out play triangle and dot -->
-    <group android:scaleX="2.6" android:scaleY="2.6" android:translateX="17.6" android:translateY="17.6">
-        <path
-            android:fillColor="#FFFFFF"
-            android:fillType="evenOdd"
-            android:pathData="M14,4C8.477,4 4,8.029 4,13C4,15.65 5.28,18.03 7.31,19.67L6.5,24L11.05,21.72C11.99,21.9 12.98,22 14,22C19.523,22 24,17.971 24,13C24,8.029 19.523,4 14,4ZM12.2,10.2L17.4,13L12.2,15.8ZM19.5,8.1A1.4,1.4 0,1 1,19.499 8.1Z" />
-    </group>
+    <!-- Monochrome themed-icon silhouette: Liquid Glass Prism + sweeping wave cut -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50.6,34.4 C52.9,30.5 57.9,30.5 60.2,34.4 L73.6,59.0 C75.8,63.0 73.0,68.0 68.6,68.6 L39.4,71.4 C35.0,71.9 32.2,67.4 34.4,63.5 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M26,56.5 C36.5,45.5 47,51.5 57.2,57.5 C67,63.2 75.2,59.8 83.5,51.2" />
 </vector>

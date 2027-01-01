@@ -386,7 +386,7 @@ private fun DrawerHeader(
                 SmoothLogoBadge(size = 30.dp)
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = "Smooth Player",
+                    text = "Glide",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = SmoothColors.TextMain,

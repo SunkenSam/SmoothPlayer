@@ -34,7 +34,7 @@ class PlaybackService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_UPDATE -> {
-                val title = intent.getStringExtra(EXTRA_TITLE) ?: "Smooth Player"
+                val title = intent.getStringExtra(EXTRA_TITLE) ?: "Glide"
                 val subtitle = intent.getStringExtra(EXTRA_SUBTITLE) ?: "Playing in background"
                 val isPlaying = intent.getBooleanExtra(EXTRA_PLAYING, true)
                 startForeground(NOTIFICATION_ID, buildNotification(title, subtitle, isPlaying))
@@ -73,7 +73,7 @@ class PlaybackService : Service() {
                         CHANNEL_ID,
                         "Playback",
                         NotificationManager.IMPORTANCE_LOW,
-                    ).apply { description = "Smooth Player background playback controls" },
+                    ).apply { description = "Glide background playback controls" },
                 )
             }
         }
