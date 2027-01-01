@@ -486,6 +486,7 @@ fun SettingsAndAboutBottomSheet(
     onGlassStyle: (String) -> Unit = {},
     onGlassBlurDp: (Int) -> Unit = {},
     onGlassTintPercent: (Int) -> Unit = {},
+    onGlassGlowPercent: (Int) -> Unit = {},
     onAppIcon: (String) -> Unit = {},
     onUiScale: (Int) -> Unit = {},
     onUiStyle: (String) -> Unit = {},
@@ -630,6 +631,24 @@ fun SettingsAndAboutBottomSheet(
                             .frostedGlass(RoundedCornerShape(14.dp))
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Background Glow", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SmoothColors.TextMain)
+                            Text("${settings.glassGlowPercent}%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SmoothColors.Accent)
+                        }
+                        Slider(
+                            value = settings.glassGlowPercent.toFloat(),
+                            onValueChange = { onGlassGlowPercent(it.toInt()) },
+                            valueRange = 0f..100f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = SmoothColors.Accent,
+                                activeTrackColor = SmoothColors.Accent,
+                                inactiveTrackColor = SmoothColors.TrackBg,
+                            ),
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,

@@ -81,6 +81,8 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     private var fileLoadedForCurrentUri: Boolean = false
     private var hasLoadFailed: Boolean = false
     private var isSeekingFromBar: Boolean = false
+    private var seekBarStartSec: Double = 0.0
+    private lateinit var scrubExtractor: com.sunkensam.smoothplayer.player.ScrubFrameExtractor
     private var speedBeforeHold: Double? = null
     private var lastDoubleTapForward: Boolean? = null
     private var doubleTapAccum = 0
@@ -220,6 +222,8 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        com.sunkensam.smoothplayer.ui.theme.DisplayRefreshRate.apply90Hz(this)
+        scrubExtractor = com.sunkensam.smoothplayer.player.ScrubFrameExtractor(applicationContext)
         app = application as SmoothPlayerApp
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
 
@@ -321,6 +325,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
                 glassStyle = savedGlass,
                 glassBlurDp = s.glassBlurDp,
                 glassTintPercent = s.glassTintPercent,
+                glassGlowPercent = s.glassGlowPercent,
                 appIconId = s.appIconId,
                 uiStyle = uiStyle,
                 materialColorSource = matSource,
@@ -861,6 +866,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
 
     private fun resetPerVideoState() {
         endHoldBoostIfActive()
+        if (::scrubExtractor.isInitialized) scrubExtractor.reset()
         loadJob?.cancel()
         loadGeneration++
         resumedPositionApplied = false
@@ -1467,20 +1473,60 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
 
         override fun onSeekBy(deltaSec: Double) = seekBy(deltaSec)
 
+        private fun chapterAt(sec: Double): String? {
+            val chs = uiState.value.chapters
+            if (chs.isEmpty()) return null
+            return chs.lastOrNull { sec >= it.timeSec }?.title?.takeIf { it.isNotBlank() }
+        }
+
+        private fun updateScrubPreview(targetSec: Double, deltaSec: Double, fromBar: Boolean, fraction: Float) {
+            val chapter = chapterAt(targetSec)
+            uiState.update { cur ->
+                cur.copy(
+                    positionSec = if (fromBar) targetSec else cur.positionSec,
+                    swipeSeekPreview = SwipeSeekPreview(
+                        targetSec = targetSec,
+                        deltaSec = deltaSec,
+                        frame = cur.swipeSeekPreview?.frame,
+                        fromBar = fromBar,
+                        fraction = fraction.coerceIn(0f, 1f),
+                        chapterTitle = chapter,
+                    ),
+                )
+            }
+            if (isVideo && ::scrubExtractor.isInitialized) {
+                scrubExtractor.requestFrame(currentUri, currentDataPath, targetSec) { bmp ->
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        uiState.update { cur ->
+                            val prev = cur.swipeSeekPreview ?: return@update cur
+                            cur.copy(swipeSeekPreview = prev.copy(frame = bmp))
+                        }
+                    }
+                }
+            }
+        }
+
         override fun onSeekBarChange(fraction: Float) {
             userTouchedThisEpisode = true
-            isSeekingFromBar = true
+            if (!isSeekingFromBar) {
+                isSeekingFromBar = true
+                seekBarStartSec = uiState.value.positionSec
+            }
             handler.removeCallbacks(hideRunnable)
             val dur = uiState.value.durationSec
             if (dur > 0.0) {
-                uiState.update { it.copy(positionSec = dur * fraction) }
+                val target = (dur * fraction).coerceIn(0.0, dur)
+                updateScrubPreview(target, target - seekBarStartSec, fromBar = true, fraction = fraction)
             }
         }
 
         override fun onSeekBarFinished() {
             isSeekingFromBar = false
+            val target = uiState.value.positionSec
+            uiState.update { it.copy(swipeSeekPreview = null) }
             if (uiState.value.durationSec > 0.0) {
-                mpv.seekExact(uiState.value.positionSec)
+                mpv.seekExact(target)
             }
             scheduleHide()
         }
@@ -1490,7 +1536,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         override fun onSwipeSeekUpdate(targetSec: Double, deltaSec: Double) {
             userTouchedThisEpisode = true
             handler.removeCallbacks(hideRunnable)
-            uiState.update { it.copy(swipeSeekPreview = SwipeSeekPreview(targetSec, deltaSec)) }
+            val dur = uiState.value.durationSec
+            val frac = if (dur > 0.0) (targetSec / dur).toFloat().coerceIn(0f, 1f) else 0f
+            updateScrubPreview(targetSec, deltaSec, fromBar = false, fraction = frac)
         }
 
         override fun onSwipeSeekPreviewCommit(targetSec: Double) {
@@ -2039,6 +2087,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback, MpvListener 
         try {
             if (::mpv.isInitialized) mpv.destroy()
         } catch (_: Throwable) {}
+        if (::scrubExtractor.isInitialized) scrubExtractor.shutdown()
         ioExec.shutdownNow()
         super.onDestroy()
     }

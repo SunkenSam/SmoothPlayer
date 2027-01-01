@@ -156,6 +156,7 @@ object SmoothColors {
     var glassStyle: GlassStyle by mutableStateOf(GlassStyle.FROSTED)
     var glassBlurDp: Int by mutableStateOf(24)
     var glassTintPercent: Int by mutableStateOf(16)
+    var glassGlowPercent: Int by mutableStateOf(52)
     var appIconId: String by mutableStateOf("prism")
 
     val isMaterial: Boolean get() = uiStyle == UiStyle.MATERIAL
@@ -409,12 +410,14 @@ fun AmbientBackground(
                     val h = size.height
                     val base = maxOf(w, h)
 
-                    // Dimmed right-side light source fading leftward into darkness
+                    val glowScale = (SmoothColors.glassGlowPercent / 52f).coerceIn(0f, 1.92f)
+
+                    // Right-side light source scaled by user Background Glow slider
                     val g1Center = Offset(w * 0.96f, h * 0.26f)
                     val g1Radius = base * 0.60f
                     val g1Brush = Brush.radialGradient(
                         colors = listOf(
-                            preset.glow1.copy(alpha = (preset.glow1.alpha * 0.62f).coerceAtMost(0.24f)),
+                            preset.glow1.copy(alpha = (preset.glow1.alpha * 0.62f * glowScale).coerceIn(0f, 0.52f)),
                             Color.Transparent,
                         ),
                         center = g1Center,
@@ -425,7 +428,7 @@ fun AmbientBackground(
                     val g2Radius = base * 0.56f
                     val g2Brush = Brush.radialGradient(
                         colors = listOf(
-                            preset.glow2.copy(alpha = (preset.glow2.alpha * 0.56f).coerceAtMost(0.20f)),
+                            preset.glow2.copy(alpha = (preset.glow2.alpha * 0.56f * glowScale).coerceIn(0f, 0.44f)),
                             Color.Transparent,
                         ),
                         center = g2Center,
@@ -436,7 +439,7 @@ fun AmbientBackground(
                     val g3Radius = base * 0.44f
                     val g3Brush = Brush.radialGradient(
                         colors = listOf(
-                            preset.glow3.copy(alpha = (preset.glow3.alpha * 0.48f).coerceAtMost(0.14f)),
+                            preset.glow3.copy(alpha = (preset.glow3.alpha * 0.48f * glowScale).coerceIn(0f, 0.34f)),
                             Color.Transparent,
                         ),
                         center = g3Center,
@@ -549,6 +552,7 @@ fun SmoothPlayerTheme(
     glassStyle: GlassStyle = SmoothColors.glassStyle,
     glassBlurDp: Int = SmoothColors.glassBlurDp,
     glassTintPercent: Int = SmoothColors.glassTintPercent,
+    glassGlowPercent: Int = SmoothColors.glassGlowPercent,
     appIconId: String = SmoothColors.appIconId,
     uiScalePercent: Int = 100,
     uiStyle: UiStyle = UiStyle.GLASS,
@@ -632,6 +636,7 @@ fun SmoothPlayerTheme(
     if (SmoothColors.glassStyle != glassStyle) SmoothColors.glassStyle = glassStyle
     if (SmoothColors.glassBlurDp != glassBlurDp) SmoothColors.glassBlurDp = glassBlurDp
     if (SmoothColors.glassTintPercent != glassTintPercent) SmoothColors.glassTintPercent = glassTintPercent
+    if (SmoothColors.glassGlowPercent != glassGlowPercent) SmoothColors.glassGlowPercent = glassGlowPercent
     if (SmoothColors.appIconId != appIconId) SmoothColors.appIconId = appIconId
     if (SmoothColors.uiStyle != uiStyle) SmoothColors.uiStyle = uiStyle
     if (SmoothColors.isDarkMode != effectiveDark) SmoothColors.isDarkMode = effectiveDark

@@ -25,6 +25,10 @@ enum class DrawerPage(val title: String) {
 data class SwipeSeekPreview(
     val targetSec: Double,
     val deltaSec: Double,
+    val frame: Bitmap? = null,
+    val fromBar: Boolean = false,
+    val fraction: Float = 0f,
+    val chapterTitle: String? = null,
 )
 
 data class DoubleTapFeedback(

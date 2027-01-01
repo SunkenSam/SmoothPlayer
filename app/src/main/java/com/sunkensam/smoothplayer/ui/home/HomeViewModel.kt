@@ -298,6 +298,7 @@ class HomeViewModel(
     fun setGlassStyleId(id: String) = settingsStore.setGlassStyleId(id)
     fun setGlassBlurDp(dp: Int) = settingsStore.setGlassBlurDp(dp)
     fun setGlassTintPercent(pct: Int) = settingsStore.setGlassTintPercent(pct)
+    fun setGlassGlowPercent(pct: Int) = settingsStore.setGlassGlowPercent(pct)
     fun setAppIconId(id: String) {
         settingsStore.setAppIconId(id)
         com.sunkensam.smoothplayer.ui.theme.AppIconSwitcher.apply(app, id)

@@ -26,6 +26,7 @@ data class AppSettings(
     val glassStyleId: String = "frosted",
     val glassBlurDp: Int = 24,
     val glassTintPercent: Int = 16,
+    val glassGlowPercent: Int = 52,
     val appIconId: String = "prism",
     val uiScalePercent: Int = 100,
     val driveSyncEnabled: Boolean = false,
@@ -89,6 +90,7 @@ class SettingsStore(context: Context) {
             glassStyleId = prefs.getString("glass_style_id", "frosted") ?: "frosted",
             glassBlurDp = prefs.getInt("glass_blur_dp", 24).coerceIn(0, 40),
             glassTintPercent = prefs.getInt("glass_tint_percent", 16).coerceIn(4, 78),
+            glassGlowPercent = prefs.getInt("glass_glow_percent", 52).coerceIn(0, 100),
             appIconId = prefs.getString("app_icon_id", "prism") ?: "prism",
             uiScalePercent = prefs.getInt("ui_scale_percent", 100).coerceIn(75, 130),
             driveSyncEnabled = prefs.getBoolean("drive_sync_enabled", false),
@@ -128,6 +130,7 @@ class SettingsStore(context: Context) {
             .putString("glass_style_id", next.glassStyleId)
             .putInt("glass_blur_dp", next.glassBlurDp)
             .putInt("glass_tint_percent", next.glassTintPercent)
+            .putInt("glass_glow_percent", next.glassGlowPercent)
             .putString("app_icon_id", next.appIconId)
             .putInt("ui_scale_percent", next.uiScalePercent)
             .putBoolean("drive_sync_enabled", next.driveSyncEnabled)
@@ -170,6 +173,7 @@ class SettingsStore(context: Context) {
     }
     fun setGlassBlurDp(dp: Int) = update { it.copy(glassBlurDp = dp.coerceIn(0, 40)) }
     fun setGlassTintPercent(pct: Int) = update { it.copy(glassTintPercent = pct.coerceIn(4, 78)) }
+    fun setGlassGlowPercent(pct: Int) = update { it.copy(glassGlowPercent = pct.coerceIn(0, 100)) }
     fun setAppIconId(id: String) = update { it.copy(appIconId = id) }
     fun setUiScalePercent(pct: Int) = update { it.copy(uiScalePercent = pct.coerceIn(75, 130)) }
     fun setDriveSyncEnabled(enabled: Boolean) = update { it.copy(driveSyncEnabled = enabled) }

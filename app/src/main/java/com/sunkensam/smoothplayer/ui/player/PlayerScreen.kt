@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalContext
@@ -574,29 +577,60 @@ fun PlayerScreen(
             }
         }
 
-        // Horizontal swipe-to-seek preview pill: e.g. 42:18 (+0:35)
+        // Scrub preview viewer: appears BOTH when dragging the seek bar and when swiping on the player screen
         state.swipeSeekPreview?.let { preview ->
-            Box(
+            val alignPos = if (preview.fromBar) Alignment.BottomCenter else Alignment.Center
+            val bottomPad = if (preview.fromBar) 108.dp else 0.dp
+            Column(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(SmoothDimens.GlassRadius))
-                    .background(SmoothColors.BadgeBg)
-                    .border(1.dp, SmoothColors.GlassBorder, RoundedCornerShape(SmoothDimens.GlassRadius))
-                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                    .align(alignPos)
+                    .padding(bottom = bottomPad)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xD90A0C12))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
+                    .padding(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                preview.frame?.takeIf { !it.isRecycled }?.let { bmp ->
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .width(204.dp)
+                            .height(115.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                ) {
                     Text(
                         text = MediaFormat.formatSeconds(preview.targetSec),
-                        fontSize = 24.sp,
+                        fontSize = if (preview.frame != null) 18.sp else 22.sp,
                         fontWeight = FontWeight.Bold,
                         color = SmoothColors.TextMain,
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = "(${MediaFormat.formatSignedDelta(preview.deltaSec)})",
-                        fontSize = 17.sp,
+                        fontSize = if (preview.frame != null) 14.sp else 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = SmoothColors.Accent,
+                    )
+                }
+                preview.chapterTitle?.let { ch ->
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = ch,
+                        fontSize = 11.sp,
+                        color = SmoothColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 204.dp),
                     )
                 }
             }

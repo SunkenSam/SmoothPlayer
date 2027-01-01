@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        com.sunkensam.smoothplayer.ui.theme.DisplayRefreshRate.apply90Hz(this)
 
         crashReportDialog = CrashStore.consumePendingReport(this)
         handleIncomingIntent(intent)
@@ -152,6 +153,7 @@ class MainActivity : ComponentActivity() {
                 glassStyle = glassStyle,
                 glassBlurDp = s.glassBlurDp,
                 glassTintPercent = s.glassTintPercent,
+                glassGlowPercent = s.glassGlowPercent,
                 appIconId = s.appIconId,
                 uiScalePercent = s.uiScalePercent,
                 uiStyle = uiStyle,
